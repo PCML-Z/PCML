@@ -206,6 +206,7 @@ fun App(
                     AppResourceProblemDialog(vm)
                     // P2-1: 账号 keyfile 丢失/损坏警告（任意页面都可见）
                     CorruptedAccountsDialog(vm)
+                    OptionalModsDialog(vm)
                     // 微软登录前的三步协议（下载页之外的入口统一在这里弹）
                     MicrosoftConsentGateDialog(vm)
                     GameCrashPopup(vm)
@@ -214,6 +215,70 @@ fun App(
             }
         }
     }
+}
+
+/** 整合包里有可选模组时，在任意页面拦住安装，等用户勾选。 */
+@Composable
+private fun OptionalModsDialog(vm: LauncherViewModel) {
+    val prompt by vm.optionalMods.collectAsState()
+    val current = prompt ?: return
+    val preview = current.preview
+    val optionalPaths = preview.files.filter { !it.required }.map { it.path }
+    val selected = remember(current) { mutableStateListOf<String>().apply { addAll(optionalPaths) } }
+    AlertDialog(
+        onDismissRequest = { vm.finishOptionalMods(null) },
+        title = { Text(I18n.t("modpack.optional_title")) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (preview.name.isNotBlank()) {
+                    Text(preview.name, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text(
+                    I18n.t("modpack.optional_hint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                preview.files.forEach { file ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = file.required || selected.contains(file.path),
+                            onCheckedChange = { checked ->
+                                if (file.required) return@Checkbox
+                                if (checked) {
+                                    if (!selected.contains(file.path)) selected.add(file.path)
+                                } else {
+                                    selected.remove(file.path)
+                                }
+                            },
+                            enabled = !file.required
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(file.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (file.required) {
+                                Text(
+                                    I18n.t("modpack.optional_required"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                vm.finishOptionalMods(optionalPaths.filter { it !in selected }.toSet())
+            }) { Text(I18n.t("modpack.optional_install")) }
+        },
+        dismissButton = {
+            TextButton(onClick = { vm.finishOptionalMods(null) }) {
+                Text(I18n.t("modpack.optional_cancel"))
+            }
+        }
+    )
 }
 
 /** 微软登录前的三步协议确认：下载页之外的登录入口统一把请求汇集到这里。 */

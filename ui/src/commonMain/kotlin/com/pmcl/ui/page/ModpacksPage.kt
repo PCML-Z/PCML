@@ -22,12 +22,16 @@ import com.pmcl.core.i18n.I18n
 import com.pmcl.ui.widget.DangerConfirmDialog
 import com.pmcl.core.install.InstallProgress
 import com.pmcl.core.modpack.ModpackManager
+import com.pmcl.core.modpack.ThirdPartyPackCatalog
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.theme.LocalThemeState
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.viewmodel.installCatalogPack
+import com.pmcl.ui.viewmodel.loadCatalogReleases
+import com.pmcl.ui.viewmodel.searchPackCatalog
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.FilenameFilter
@@ -45,6 +49,7 @@ fun ModpacksPage(vm: LauncherViewModel) {
     val updateResult by vm.modpackUpdateResult.collectAsState()
 
     var showImportDialog by remember { mutableStateOf(false) }
+    var showCatalog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     // 详情对话框状态
     var detailModpack by remember { mutableStateOf<ModpackManager.InstalledModpack?>(null) }
@@ -126,6 +131,15 @@ fun ModpacksPage(vm: LauncherViewModel) {
                     Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(I18n.t("common.import"))
+                }
+                Button(
+                    onClick = { showCatalog = true },
+                    enabled = !busy,
+                    modifier = Modifier.padding(start = 8.dp)
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(I18n.t("modpack.catalog"))
                 }
                 Button(
                     onClick = { showExportDialog = true },
@@ -232,6 +246,9 @@ fun ModpacksPage(vm: LauncherViewModel) {
     }
 
     // 导入对话框
+    if (showCatalog) {
+        PackCatalogDialog(vm, onDismiss = { showCatalog = false })
+    }
     if (showImportDialog) {
         ImportModpackDialog(
             onDismiss = { showImportDialog = false },
@@ -650,6 +667,87 @@ private fun ExportModpackDialog(
                 },
                 enabled = path.isNotEmpty()
             ) { Text(I18n.t("common.export")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(I18n.t("common.cancel")) }
+        }
+    )
+}
+
+@Composable
+private fun PackCatalogDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
+    var source by remember { mutableStateOf("ftb") }
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<ThirdPartyPackCatalog.Pack?>(null) }
+    var chosen by remember { mutableStateOf<ThirdPartyPackCatalog.Release?>(null) }
+    val packs by vm.catalogPacks.collectAsState()
+    val releases by vm.catalogReleases.collectAsState()
+    val busy by vm.catalogBusy.collectAsState()
+    LaunchedEffect(source) {
+        selected = null
+        chosen = null
+        vm.searchPackCatalog(source, query)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(I18n.t("modpack.catalog")) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(I18n.t("modpack.catalog_hint"), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ftb" to "FTB", "technic" to "Technic", "atlauncher" to "ATLauncher").forEach { (id, label) ->
+                        FilterChip(selected = source == id, onClick = { source = id }, label = { Text(label) })
+                    }
+                }
+                OutlinedTextField(
+                    query, { query = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        IconButton(onClick = { vm.searchPackCatalog(source, query) }, enabled = !busy) {
+                            Icon(Icons.Filled.Search, contentDescription = I18n.t("common.search"))
+                        }
+                    }
+                )
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    packs.forEach { pack ->
+                        Text(
+                            pack.name + if (pack.gameVersion.isBlank()) "" else " · " + pack.gameVersion,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selected = pack
+                                chosen = null
+                                vm.loadCatalogReleases(pack)
+                            }.padding(vertical = 4.dp),
+                            fontWeight = if (selected?.id == pack.id) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (releases.isNotEmpty()) {
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        releases.forEach { release ->
+                            Text(
+                                release.name + " · " + release.gameVersion + " " + release.loader,
+                                modifier = Modifier.fillMaxWidth().clickable { chosen = release }.padding(vertical = 4.dp),
+                                fontWeight = if (chosen?.id == release.id) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selected != null && chosen != null && !busy,
+                onClick = {
+                    val pack = selected ?: return@TextButton
+                    val release = chosen ?: return@TextButton
+                    vm.installCatalogPack(pack, release)
+                    onDismiss()
+                }
+            ) { Text(I18n.t("modpack.catalog_install")) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(I18n.t("common.cancel")) }

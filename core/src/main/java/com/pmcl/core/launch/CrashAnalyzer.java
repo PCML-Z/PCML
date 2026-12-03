@@ -244,7 +244,7 @@ public final class CrashAnalyzer {
             suggestions.add("查看崩溃日志详细内容寻找异常堆栈");
             suggestions.add("尝试在 mods 列表中禁用最近添加的 mod");
             actions.add(new RecoveryAction(RecoveryType.SHARE_LOGS,
-                    "分享日志", "上传日志到 paste.gg 以便寻求帮助"));
+                    "分享日志", "上传日志到 mclo.gs 以便寻求帮助"));
             actions.add(new RecoveryAction(RecoveryType.DISABLE_RECENT_MODS,
                     "禁用最近模组", "将最近添加的模组暂时移出 mods 目录"));
         }
@@ -252,7 +252,7 @@ public final class CrashAnalyzer {
         // 所有崩溃都适用的通用操作（去重后追加）
         if (!actions.stream().anyMatch(a -> a.getType() == RecoveryType.SHARE_LOGS)) {
             actions.add(new RecoveryAction(RecoveryType.SHARE_LOGS,
-                    "分享日志", "上传日志到 paste.gg 以便寻求帮助"));
+                    "分享日志", "上传日志到 mclo.gs 以便寻求帮助"));
         }
         if (!actions.stream().anyMatch(a -> a.getType() == RecoveryType.CHECK_INTEGRITY)) {
             actions.add(new RecoveryAction(RecoveryType.CHECK_INTEGRITY,

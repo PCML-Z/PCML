@@ -43,11 +43,25 @@ public final class CurseForgeClient implements ModMarketClient {
     private volatile OkHttpClient http;
     private final String apiKey;
     private final DownloadManager downloads;
+    /** 文件查询根地址。官方密钥走 api.curseforge.com，没有密钥时走公开镜像。 */
+    private final String fileBase;
 
     public CurseForgeClient(String apiKey, DownloadManager downloads) {
-        this.apiKey = apiKey;
+        this(apiKey, downloads, BASE);
+    }
+
+    /**
+     * 没有官方密钥时查询文件名和哈希。下载仍落到 ForgeCDN，并由整合包校验哈希。
+     */
+    public static CurseForgeClient publicFiles(DownloadManager downloads) {
+        return new CurseForgeClient("", downloads, "https://mod.mcimirror.top/curseforge/v1");
+    }
+
+    private CurseForgeClient(String apiKey, DownloadManager downloads, String fileBase) {
+        this.apiKey = apiKey == null ? "" : apiKey;
         this.downloads = downloads;
         this.http = downloads.httpClient();
+        this.fileBase = fileBase == null || fileBase.isBlank() ? BASE : fileBase;
     }
 
     /**
@@ -526,10 +540,12 @@ public final class CurseForgeClient implements ModMarketClient {
         if (projectId == null || projectId.isEmpty() || fileId == null || fileId.isEmpty()) {
             return null;
         }
-        String url = BASE + "/mods/" + projectId + "/files/" + fileId;
-        Request req = new Request.Builder().url(url)
-                .header("X-API-Key", apiKey)
-                .header("User-Agent", "PMCL/1.0").get().build();
+        String url = fileBase + "/mods/" + projectId + "/files/" + fileId;
+        Request.Builder builder = new Request.Builder().url(url)
+                .header("User-Agent", "PMCL/1.0")
+                .header("Accept", "application/json");
+        if (!apiKey.isEmpty()) builder.header("X-API-Key", apiKey);
+        Request req = builder.get().build();
         Exception last = null;
         for (int attempt = 0; attempt <= RETRY; attempt++) {
             try (Response resp = http.newCall(req).execute()) {
@@ -578,13 +594,12 @@ public final class CurseForgeClient implements ModMarketClient {
         body.add("fileIds", arr);
         okhttp3.RequestBody rb = okhttp3.RequestBody.create(body.toString(),
                 okhttp3.MediaType.get("application/json; charset=utf-8"));
-        Request req = new Request.Builder()
-                .url(BASE + "/mods/files")
-                .header("X-API-Key", apiKey)
+        Request.Builder builder = new Request.Builder()
+                .url(fileBase + "/mods/files")
                 .header("User-Agent", "PMCL/1.0")
-                .header("Accept", "application/json")
-                .post(rb)
-                .build();
+                .header("Accept", "application/json");
+        if (!apiKey.isEmpty()) builder.header("X-API-Key", apiKey);
+        Request req = builder.post(rb).build();
         Exception last = null;
         for (int attempt = 0; attempt <= RETRY; attempt++) {
             try (Response resp = http.newCall(req).execute()) {

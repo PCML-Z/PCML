@@ -344,6 +344,7 @@ data class KernelLaunchRequest(
     val instanceInfo: InstanceInfo?,
     val account: com.pmcl.core.auth.Account?,
     val kernels: List<com.pmcl.core.kernel.KernelManager.Installed>,
+    val quickPlay: com.pmcl.core.launch.QuickPlay? = null,
     val handoffOnly: Boolean = false,
 )
 
@@ -411,7 +412,8 @@ fun LauncherViewModel.confirmKernelLaunch(kernelId: String) {
         instanceInfo = request.instanceInfo,
         accountOverride = request.account,
         skipKernelChoice = true,
-        kernelId = kernelId
+        kernelId = kernelId,
+        quickPlay = request.quickPlay
     )
 }
 
@@ -433,7 +435,8 @@ fun LauncherViewModel.launch(
     instanceInfo: com.pmcl.core.instance.InstanceInfo? = null,
     accountOverride: com.pmcl.core.auth.Account? = null,
     skipKernelChoice: Boolean = false,
-    kernelId: String = ""
+    kernelId: String = "",
+    quickPlay: com.pmcl.core.launch.QuickPlay? = null
 ) {
     val versionId = forcedVersionId ?: _selectedVersion.value ?: run {
         _status.value = I18n.t("status.version_select_first")
@@ -481,7 +484,7 @@ fun LauncherViewModel.launch(
                     false
                 } else {
                     _kernelLaunchRequest.value = KernelLaunchRequest(
-                        versionId, snapDir, snapInfo, snapAccount, kernels
+                        versionId, snapDir, snapInfo, snapAccount, kernels, quickPlay
                     )
                     true
                 }
@@ -797,10 +800,11 @@ fun LauncherViewModel.launch(
             // 尝试采用预判启动的预热 profile：版本一致则复用预热的 profile，跳过 build 阶段
             // （build 内部含 verifyLibraries 全量文件校验，是最耗时的 IO 步骤）
             // 实例启动（_pendingInstanceDir != null）不采用预热，因为实例有独立的 gameDir/libraries
-            val adopted = if (snapDir == null) {
+            val adopted = if (snapDir == null && quickPlay == null) {
                 tryAdoptPreheated(versionId, javaMajorVer)
             } else null
             var profile = adopted?.first ?: withContext(Dispatchers.IO) {
+                if (quickPlay != null) core.profileBuilder().setQuickPlay(quickPlay)
                 if (snapDir != null && snapInfo != null) {
                     launchedInstance = snapInfo
                     core.profileBuilder().buildInstance(

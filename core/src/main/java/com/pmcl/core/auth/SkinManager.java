@@ -10,6 +10,8 @@ import okhttp3.Response;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -62,7 +64,7 @@ public final class SkinManager {
         RequestBody fileBody = RequestBody.create(skinFile.toFile(), png);
         MultipartBody body = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart("model", model)
+                .addFormDataPart("variant", model == null || model.isBlank() ? "classic" : model)
                 .addFormDataPart("file", skinFile.getFileName().toString(), fileBody)
                 .build();
 
@@ -109,6 +111,85 @@ public final class SkinManager {
                 throw new IOException("重置皮肤失败 (" + resp.code() + "): " + msg);
             }
         }
+    }
+
+    /** 微软账号拥有的披风。 */
+    public static final class Cape {
+        public final String id;
+        public final String alias;
+        public final String url;
+        public final boolean active;
+
+        public Cape(String id, String alias, String url, boolean active) {
+            this.id = id == null ? "" : id;
+            this.alias = alias == null || alias.isBlank() ? this.id : alias;
+            this.url = url == null ? "" : url;
+            this.active = active;
+        }
+    }
+
+    public List<Cape> listMicrosoftCapes(String mcAccessToken) throws IOException {
+        String body = microsoftJson(mcAccessToken, "https://api.minecraftservices.com/minecraft/profile",
+                "GET", null);
+        return parseCapes(body);
+    }
+
+    public void activateMicrosoftCape(String mcAccessToken, String capeId) throws IOException {
+        if (capeId == null || !capeId.matches("[0-9a-fA-F-]{32,40}")) throw new IOException("披风 id 无效");
+        microsoftJson(mcAccessToken, "https://api.minecraftservices.com/minecraft/profile/capes/active",
+                "PUT", "{\"capeId\":\"" + capeId.replace("\"", "") + "\"}");
+    }
+
+    public void hideMicrosoftCape(String mcAccessToken) throws IOException {
+        microsoftJson(mcAccessToken, "https://api.minecraftservices.com/minecraft/profile/capes/active",
+                "DELETE", null);
+    }
+
+    static List<Cape> parseCapes(String json) {
+        List<Cape> capes = new ArrayList<>();
+        try {
+            com.google.gson.JsonObject root = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            if (!root.has("capes") || !root.get("capes").isJsonArray()) return List.of();
+            for (com.google.gson.JsonElement element : root.getAsJsonArray("capes")) {
+                if (!element.isJsonObject()) continue;
+                com.google.gson.JsonObject cape = element.getAsJsonObject();
+                String id = text(cape, "id");
+                if (id.isBlank()) continue;
+                capes.add(new Cape(id, text(cape, "alias"), text(cape, "url"),
+                        "ACTIVE".equalsIgnoreCase(text(cape, "state"))));
+            }
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        return capes;
+    }
+
+    private String microsoftJson(String token, String url, String method, String json) throws IOException {
+        if (token == null || token.isEmpty()) throw new IOException("Minecraft access token 为空，请重新登录");
+        RequestBody body = json == null ? null
+                : RequestBody.create(json, MediaType.get("application/json; charset=utf-8"));
+        Request.Builder builder = new Request.Builder().url(url).header("Authorization", "Bearer " + token);
+        if ("PUT".equals(method)) builder.put(body == null ? RequestBody.create(new byte[0]) : body);
+        else if ("DELETE".equals(method)) builder.delete();
+        else builder.get();
+        try (Response resp = http.newCall(builder.build()).execute()) {
+            String text = resp.body() != null ? resp.body().string() : "";
+            if (!resp.isSuccessful()) {
+                if (resp.code() == 401) throw new IOException("access token 已过期，请重新登录微软账号");
+                throw new IOException("披风请求失败 (" + resp.code() + "): " + truncate(text));
+            }
+            return text;
+        }
+    }
+
+    private static String text(com.google.gson.JsonObject object, String key) {
+        if (object == null || !object.has(key) || object.get(key).isJsonNull()) return "";
+        try { return object.get(key).getAsString(); } catch (RuntimeException e) { return ""; }
+    }
+
+    private static String truncate(String body) {
+        if (body == null) return "";
+        return body.length() > 300 ? body.substring(0, 300) : body;
     }
 
     /**

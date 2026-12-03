@@ -43,6 +43,9 @@ import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
 import com.pmcl.ui.theme.glassContainerColor
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.viewmodel.activateMicrosoftCape
+import com.pmcl.ui.viewmodel.hideMicrosoftCape
+import com.pmcl.ui.viewmodel.refreshMicrosoftCapes
 import com.pmcl.ui.viewmodel.lastOfflineUsername
 import com.pmcl.ui.viewmodel.loginOffline
 import com.pmcl.ui.viewmodel.logout
@@ -232,6 +235,8 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
                 onUpload = { path, model, _ -> vm.uploadMicrosoftSkin(path, model) },
                 onReset = { vm.resetMicrosoftSkin() }
             )
+            Spacer(Modifier.height(16.dp))
+            MicrosoftCapeCard(vm)
             Spacer(Modifier.height(16.dp))
         }
 
@@ -849,5 +854,43 @@ private fun openMinecraftOfficialStore() {
             Desktop.getDesktop().browse(URI(I18n.t("accounts.offline.buy_url")))
         }
     } catch (_: Throwable) {
+    }
+}
+
+@Composable
+private fun MicrosoftCapeCard(vm: LauncherViewModel) {
+    val capes by vm.microsoftCapes.collectAsState()
+    LaunchedEffect(Unit) { vm.refreshMicrosoftCapes() }
+    Card(
+        modifier = Modifier.fillMaxWidth().glassCardBorder(),
+        shape = RoundedCornerShape(16.dp),
+        colors = glassCardColors(),
+        elevation = glassCardElevation()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(I18n.t("accounts.capes"), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.refreshMicrosoftCapes() }) { Text(I18n.t("common.refresh")) }
+            }
+            if (capes.isEmpty()) {
+                Text(I18n.t("accounts.cape_none"), color = MaterialTheme.colorScheme.outline)
+            }
+            capes.forEach { cape ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        cape.alias + if (cape.active) " · " + I18n.t("accounts.cape_on") else "",
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!cape.active) {
+                        Button(onClick = { vm.activateMicrosoftCape(cape.id) }) {
+                            Text(I18n.t("accounts.cape_on"))
+                        }
+                    }
+                }
+            }
+            if (capes.any { it.active }) {
+                OutlinedButton(onClick = { vm.hideMicrosoftCape() }) { Text(I18n.t("accounts.cape_hide")) }
+            }
+        }
     }
 }

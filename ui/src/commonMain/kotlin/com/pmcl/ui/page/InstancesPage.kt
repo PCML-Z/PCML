@@ -3,6 +3,8 @@ import com.pmcl.ui.widget.PmclLazyColumn
 import com.pmcl.ui.widget.pmclHorizontalScroll
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
+import com.pmcl.core.instance.ForeignLauncherImport
 import com.pmcl.ui.animation.LocalPortrait
 import com.pmcl.ui.widget.DangerConfirmDialog
 import com.pmcl.core.instance.InstanceInfo
@@ -56,6 +59,7 @@ fun InstancesPage(vm: LauncherViewModel) {
     var deleteTarget by remember { mutableStateOf<InstanceInfo?>(null) }
     var accountTarget by remember { mutableStateOf<InstanceInfo?>(null) }
     var importResult by remember { mutableStateOf<com.pmcl.core.instance.InstanceImporter.ImportResult?>(null) }
+    var showForeignImport by remember { mutableStateOf(false) }
     val accounts by vm.accounts.collectAsState()
     val scope = rememberCoroutineScope()
 
@@ -128,6 +132,13 @@ fun InstancesPage(vm: LauncherViewModel) {
                 Spacer(Modifier.width(4.dp))
                 Text(I18n.t("instance.create"))
             }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { showForeignImport = true }) {
+            Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(I18n.t("instance.import_other"), maxLines = 1)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -262,6 +273,10 @@ fun InstancesPage(vm: LauncherViewModel) {
                 deleteTarget = null
             }
         )
+    }
+
+    if (showForeignImport) {
+        ForeignLauncherDialog(vm, onDismiss = { showForeignImport = false })
     }
 
     // 导入结果显示对话框（展示模组清单，提示用户重新下载模组）
@@ -894,4 +909,103 @@ private fun formatDuration(seconds: Long): String {
         if (m > 0) append("${m}m ")
         if (s > 0 || (h == 0L && m == 0L)) append("${s}s")
     }.trim()
+}
+
+@Composable
+private fun ForeignLauncherDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
+    var extra by remember { mutableStateOf<java.nio.file.Path?>(null) }
+    var found by remember { mutableStateOf<List<ForeignLauncherImport.Found>>(emptyList()) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var scanning by remember { mutableStateOf(true) }
+    LaunchedEffect(extra) {
+        scanning = true
+        val result = withContext(Dispatchers.IO) {
+            val dirs = ForeignLauncherImport.suggest(
+                java.nio.file.Paths.get(System.getProperty("user.home"))
+            ).toMutableList()
+            val picked = extra
+            if (picked != null && dirs.none { it.toAbsolutePath().normalize() == picked.toAbsolutePath().normalize() }) {
+                dirs.add(picked)
+            }
+            val all = linkedMapOf<String, ForeignLauncherImport.Found>()
+            for (dir in dirs) {
+                for (item in ForeignLauncherImport.scan(dir)) {
+                    all.putIfAbsent(item.gameDir.toAbsolutePath().normalize().toString(), item)
+                }
+            }
+            all.values.toList()
+        }
+        found = result
+        selected = result.map { it.gameDir.toAbsolutePath().normalize().toString() }.toSet()
+        scanning = false
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(I18n.t("instance.import_foreign_title")) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    I18n.t("instance.import_foreign_hint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    val chooser = javax.swing.JFileChooser()
+                    chooser.fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                    chooser.dialogTitle = I18n.t("instance.import_foreign_pick")
+                    if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                        extra = chooser.selectedFile.toPath()
+                    }
+                }) { Text(I18n.t("instance.import_foreign_pick")) }
+                Spacer(Modifier.height(8.dp))
+                if (scanning) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(I18n.t("instance.import_foreign_scanning"))
+                    }
+                } else if (found.isEmpty()) {
+                    Text(I18n.t("instance.import_foreign_empty"))
+                } else {
+                    found.forEach { item ->
+                        val key = item.gameDir.toAbsolutePath().normalize().toString()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = key in selected,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + key else selected - key
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOf(item.sourceLabel(), item.gameVersion, item.loader)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !scanning && selected.isNotEmpty(),
+                onClick = {
+                    val chosen = found.filter { it.gameDir.toAbsolutePath().normalize().toString() in selected }
+                    vm.importForeignLaunchers(chosen)
+                    onDismiss()
+                }
+            ) { Text(I18n.t("instance.import_foreign_go")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(I18n.t("common.cancel")) }
+        }
+    )
 }

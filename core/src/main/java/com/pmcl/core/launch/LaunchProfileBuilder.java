@@ -48,6 +48,19 @@ public final class LaunchProfileBuilder {
     private final Preferences preferences;
     private final DownloadManager downloadManager;
     private final GameDirResolver gameDirResolver;
+    /** 只对下一次 build 生效，用完即清。 */
+    private volatile QuickPlay pendingQuickPlay;
+
+    /** 下一次启动直接进入存档、服务器或 Realm。1.20 之前的版本会忽略。 */
+    public void setQuickPlay(QuickPlay quickPlay) {
+        this.pendingQuickPlay = quickPlay;
+    }
+
+    private QuickPlay takeQuickPlay() {
+        QuickPlay play = pendingQuickPlay;
+        pendingQuickPlay = null;
+        return play;
+    }
 
     /** 主菜单背景视频处理器（可选，由 UI 层注入 video 模块实现）。null 时该功能降级不可用 */
     private com.pmcl.core.gamecontent.MenuBackgroundProvider menuBackgroundProvider;
@@ -262,6 +275,7 @@ public final class LaunchProfileBuilder {
      */
     private LaunchProfile buildInternal(String versionId, Account account, int javaMajorVersion,
                                         java.nio.file.Path instanceDir) throws IOException {
+        QuickPlay quickPlay = takeQuickPlay();
         // P1-4: 在线账号校验 accessToken 非空，避免空 token 传给游戏导致服务器踢人。
         // 离线/GitHub 账号允许空 token（离线模式，UUID 作为玩家标识）。
         if (account != null) {
@@ -870,8 +884,22 @@ public final class LaunchProfileBuilder {
             if (preferences.isGameDemo() && !jsonHasDemo) {
                 profile.addGameArg("--demo");
             }
-            // 自动连接服务器
-            String serverHost = preferences.getGameServerHost();
+            boolean quickPlayApplied = false;
+            if (quickPlay != null && QuickPlay.supports(versionId)) {
+                quickPlayApplied = true;
+                if (quickPlay.singleplayer != null) {
+                    profile.addGameArg("--quickPlaySingleplayer");
+                    profile.addGameArg(quickPlay.singleplayer);
+                } else if (quickPlay.multiplayer != null) {
+                    profile.addGameArg("--quickPlayMultiplayer");
+                    profile.addGameArg(quickPlay.multiplayer);
+                } else if (quickPlay.realms != null) {
+                    profile.addGameArg("--quickPlayRealms");
+                    profile.addGameArg(quickPlay.realms);
+                }
+            }
+            // 自动连接服务器。这次已经用 Quick Play 指定去向时，不再同时加 --server。
+            String serverHost = quickPlayApplied ? "" : preferences.getGameServerHost();
             if (serverHost != null && !serverHost.isEmpty()) {
                 profile.addGameArg("--server");
                 profile.addGameArg(HiddenServerAddress.clientArg(

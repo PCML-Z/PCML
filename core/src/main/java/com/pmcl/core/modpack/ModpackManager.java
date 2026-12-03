@@ -22,8 +22,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.*;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -107,6 +109,59 @@ public final class ModpackManager {
             this.format = format;
             this.author = author;
         }
+    }
+
+    /** 安装前给用户看的整合包内容。可选文件可以不装。 */
+    public static final class ModpackPreview {
+        public final String name;
+        public final String gameVersion;
+        public final String loader;
+        public final String format;
+        public final List<ModpackChoice> files;
+
+        public ModpackPreview(String name, String gameVersion, String loader, String format,
+                              List<ModpackChoice> files) {
+            this.name = name == null ? "" : name;
+            this.gameVersion = gameVersion == null ? "" : gameVersion;
+            this.loader = loader == null ? "" : loader;
+            this.format = format == null ? "" : format;
+            this.files = files == null ? List.of() : List.copyOf(files);
+        }
+
+        public boolean hasOptional() {
+            for (ModpackChoice file : files) {
+                if (!file.required) return true;
+            }
+            return false;
+        }
+    }
+
+    /** 整合包里的一个可下载文件。path 是跳过可选文件时用的稳定键。 */
+    public static final class ModpackChoice {
+        public final String path;
+        public final String label;
+        public final boolean required;
+
+        public ModpackChoice(String path, String label, boolean required) {
+            this.path = path == null ? "" : path;
+            this.label = label == null || label.isBlank() ? this.path : label;
+            this.required = required;
+        }
+    }
+
+    /**
+     * 安装前询问要跳过哪些可选文件。返回 null 表示取消整次导入。
+     * 没有可选文件时不会调用。
+     */
+    @FunctionalInterface
+    public interface OptionalChooser {
+        Set<String> skip(ModpackPreview preview) throws InterruptedException;
+    }
+
+    private volatile OptionalChooser optionalChooser;
+
+    public void setOptionalChooser(OptionalChooser chooser) {
+        this.optionalChooser = chooser;
     }
 
     /** 整合包中的单个模组文件信息 */
@@ -270,15 +325,13 @@ public final class ModpackManager {
                 InstallProgress.Stage.DOWNLOAD_VERSION_JSON, 0, 0, "正在解析整合包清单..."));
 
         ParsedManifest manifest = parseManifest(file);
-
-        // P1: 游戏版本缺失时立即给出可读错误，而不是把空串丢给 VersionInstaller
-        // 让它抛出「找不到版本 」这种无法理解的信息。
         if (manifest.gameVersion == null || manifest.gameVersion.isBlank()) {
             throw new IOException("整合包未声明 Minecraft 版本"
                     + ("serverpack".equals(manifest.format)
                         ? "（服务器包不含版本信息，且无法从文件名推断，请改用带 manifest 的整合包）"
                         : "（清单缺少 gameVersion 字段，文件可能已损坏）"));
         }
+        Set<String> skip = chooseSkip(manifest);
 
         String instanceId = java.util.UUID.randomUUID().toString();
         Path instanceDir;
@@ -293,7 +346,7 @@ public final class ModpackManager {
         // 半成品目录。用 try-catch 包住剩余全部步骤。
         boolean ok = false;
         try {
-            doImportInto(file, instanceDir, instanceId, manifest, progress, null, null);
+            doImportInto(file, instanceDir, instanceId, manifest, progress, null, null, skip);
             ok = true;
         } finally {
             if (!ok) {
@@ -334,8 +387,9 @@ public final class ModpackManager {
                 if (manifest.gameVersion == null || manifest.gameVersion.isBlank()) {
                     throw new IOException("整合包未声明 Minecraft 版本");
                 }
+                Set<String> skip = chooseSkip(manifest);
                 doImportInto(file, existing.getInstanceDir(), existing.getInstanceId(), manifest, onProgress,
-                        existing.getName(), existing.getType());
+                        existing.getName(), existing.getType(), skip);
             } catch (Throwable e) {
                 if (onProgress != null) {
                     onProgress.accept(new InstallProgress(InstallProgress.Stage.FAILED, 0, 0,
@@ -349,15 +403,11 @@ public final class ModpackManager {
     /** 实际执行导入的各阶段；新建实例时由调用方在失败后清理目录。 */
     private void doImportInto(Path file, Path instanceDir, String instanceId, ParsedManifest manifest,
                               Consumer<InstallProgress> progress, String preserveName,
-                              InstanceInfo.Type preserveType) throws Exception {
+                              InstanceInfo.Type preserveType, Set<String> skipOptional) throws Exception {
+        List<ModpackFile> installFiles = filesToInstall(manifest.files, skipOptional);
         for (String sub : new String[]{"mods", "saves", "config", "resourcepacks",
                 "shaderpacks", "screenshots", "logs"}) {
             Files.createDirectories(instanceDir.resolve(sub));
-        }
-
-        if ("curseforge".equals(manifest.format) && !manifest.files.isEmpty()
-                && (modMarketManager == null || modMarketManager.getCurseForgeClient() == null)) {
-            throw new IOException("CurseForge 整合包需要配置 CURSEFORGE_API_KEY（或 -Dcurseforge.api.key）");
         }
 
         // 2. 安装原版 Minecraft
@@ -375,25 +425,29 @@ public final class ModpackManager {
         // 「版本号等于目录 UUID」的空实例。
         saveInstanceInfo(instanceDir, instanceId, manifest, preserveName, preserveType);
 
-        if ("curseforge".equals(manifest.format) && !manifest.files.isEmpty()) {
-            prefetchCurseForgeFiles(manifest.files);
+        if ("curseforge".equals(manifest.format) && !installFiles.isEmpty()) {
+            try {
+                prefetchCurseForgeFiles(installFiles);
+            } catch (RuntimeException e) {
+                System.err.println("[ModpackManager] CurseForge 文件信息预取失败: " + Exceptions.rootMessage(e));
+            }
         }
 
         // 4. 下载 mods（任一下载失败则整体失败，避免「导入成功但零模组」）
         if (progress != null) progress.accept(new InstallProgress(
-                InstallProgress.Stage.DOWNLOAD_ASSETS, 0, manifest.files.size(),
-                "正在下载模组 (0/" + manifest.files.size() + ")..."));
+                InstallProgress.Stage.DOWNLOAD_ASSETS, 0, installFiles.size(),
+                "正在下载模组 (0/" + installFiles.size() + ")..."));
 
         AtomicInteger completed = new AtomicInteger(0);
         AtomicInteger failCount = new AtomicInteger(0);
         AtomicInteger optionalFailCount = new AtomicInteger(0);
         List<String> failSamples = java.util.Collections.synchronizedList(new ArrayList<>());
         ExecutorService pool = Executors.newFixedThreadPool(
-                Math.min(16, Math.max(2, Math.max(1, manifest.files.size()))));
+                Math.min(16, Math.max(2, Math.max(1, installFiles.size()))));
         final Path instanceDirFinal = instanceDir.toAbsolutePath().normalize();
         try {
             List<CompletableFuture<Void>> futures = new ArrayList<>();
-            for (ModpackFile mf : manifest.files) {
+            for (ModpackFile mf : installFiles) {
                 futures.add(CompletableFuture.runAsync(() -> {
                     try {
                         downloadModpackFile(mf, instanceDirFinal);
@@ -416,8 +470,8 @@ public final class ModpackManager {
                     }
                     int done = completed.incrementAndGet();
                     if (progress != null) progress.accept(new InstallProgress(
-                            InstallProgress.Stage.DOWNLOAD_ASSETS, done, manifest.files.size(),
-                            "正在下载模组 (" + done + "/" + manifest.files.size() + ")..."));
+                            InstallProgress.Stage.DOWNLOAD_ASSETS, done, installFiles.size(),
+                            "正在下载模组 (" + done + "/" + installFiles.size() + ")..."));
                 }, pool));
             }
             try {
@@ -440,10 +494,10 @@ public final class ModpackManager {
             }
         }
 
-        if (!manifest.files.isEmpty() && failCount.get() > 0) {
+        if (!installFiles.isEmpty() && failCount.get() > 0) {
             String preview = String.join("; ", failSamples);
             throw new IOException("整合包必需模组下载失败 " + failCount.get() + "/"
-                    + manifest.files.size() + " 个（示例: " + preview + "）");
+                    + installFiles.size() + " 个（示例: " + preview + "）");
         }
         if (optionalFailCount.get() > 0) {
             System.err.println("[ModpackManager] 共跳过 " + optionalFailCount.get()
@@ -493,7 +547,7 @@ public final class ModpackManager {
             throw new IOException("无下载 URL"
                     + (mf.projectId != null && !mf.projectId.isEmpty()
                         ? "（CurseForge " + mf.projectId + "/" + mf.fileId
-                          + " 解析失败，请检查 CurseForge API Key 配置）"
+                          + " 解析失败）"
                         : ""));
         }
 
@@ -597,7 +651,9 @@ public final class ModpackManager {
             "piston-data.mojang.com",
             "piston-meta.mojang.com",
             "bmclapi2.bangbang93.com",
-            "download.mcbbs.net"
+            "download.mcbbs.net",
+            "files.feed-the-beast.com",
+            "download.nodecdn.net"
     );
 
     /** 判断 host 是否命中白名单（支持子域名匹配，如 xxx.forgecdn.net）。 */
@@ -640,15 +696,63 @@ public final class ModpackManager {
     }
 
     /**
-     * P1: 每个 fileId 的精确解析缓存。批量 prefetch 后下载线程只读此表。
+     * 每个 fileId 的精确解析缓存。批量 prefetch 后下载线程只读此表。
      */
     private final Map<String, CfResolved> cfFileCache = new ConcurrentHashMap<>();
 
-    private void prefetchCurseForgeFiles(List<ModpackFile> files) {
-        CurseForgeClient cf = modMarketManager != null ? modMarketManager.getCurseForgeClient() : null;
-        if (cf == null) {
-            throw new RuntimeException("CurseForge 整合包需要配置 CURSEFORGE_API_KEY（或 curseforge.api.key）");
+    /** 读清单，不下载。没有可选文件时界面可以直接开始安装。 */
+    public ModpackPreview preview(Path file) throws IOException {
+        return previewOf(parseManifest(file));
+    }
+
+    private Set<String> chooseSkip(ParsedManifest manifest) throws IOException, InterruptedException {
+        ModpackPreview preview = previewOf(manifest);
+        if (!preview.hasOptional()) return Set.of();
+        OptionalChooser chooser = optionalChooser;
+        if (chooser == null) return Set.of();
+        Set<String> skip = chooser.skip(preview);
+        if (skip == null) throw new IOException("已取消导入");
+        return skip;
+    }
+
+    private static ModpackPreview previewOf(ParsedManifest manifest) {
+        List<ModpackChoice> choices = new ArrayList<>();
+        for (ModpackFile file : manifest.files) {
+            String label = file.path;
+            int slash = label.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < label.length()) label = label.substring(slash + 1);
+            if (file.fileId != null && !file.fileId.isEmpty()) {
+                label = file.projectId + " / " + file.fileId;
+            }
+            choices.add(new ModpackChoice(file.path, label, file.required));
         }
+        return new ModpackPreview(manifest.name, manifest.gameVersion, manifest.loader,
+                manifest.format, choices);
+    }
+
+    /** 必需文件始终保留。skip 里的路径只对可选文件生效。 */
+    public static List<ModpackFile> filesToInstall(List<ModpackFile> files, Set<String> skipOptional) {
+        if (files == null || files.isEmpty()) return List.of();
+        if (skipOptional == null || skipOptional.isEmpty()) return List.copyOf(files);
+        List<ModpackFile> out = new ArrayList<>();
+        for (ModpackFile file : files) {
+            if (!file.required && skipOptional.contains(file.path)) continue;
+            out.add(file);
+        }
+        return out;
+    }
+
+    private CurseForgeClient curseForgeFiles() {
+        if (modMarketManager != null) {
+            CurseForgeClient own = modMarketManager.getCurseForgeClient();
+            if (own != null) return own;
+        }
+        return downloads == null ? null : CurseForgeClient.publicFiles(downloads);
+    }
+
+    private void prefetchCurseForgeFiles(List<ModpackFile> files) {
+        CurseForgeClient cf = curseForgeFiles();
+        if (cf == null) return;
         List<String> ids = new ArrayList<>();
         java.util.Map<String, ModpackFile> byFileId = new java.util.LinkedHashMap<>();
         for (ModpackFile mf : files) {
@@ -716,7 +820,7 @@ public final class ModpackManager {
         CfResolved cached = cfFileCache.get(fileId);
         if (cached != null) return cached;
         try {
-            CurseForgeClient cf = modMarketManager != null ? modMarketManager.getCurseForgeClient() : null;
+            CurseForgeClient cf = curseForgeFiles();
             if (cf == null) return new CfResolved("", "", "", "", List.of(), List.of());
             com.pmcl.core.market.ModFile f = cf.getFile(projectId, fileId);
             if (f != null) {
@@ -2308,11 +2412,9 @@ public final class ModpackManager {
                 String path = normalizeEntryPath(safeStr(f, "path", ""));
                 if (path.isEmpty()) continue;
 
-                // P0-4: 解析 env 字段。Modrinth 规范中 env.client == "unsupported"
-                // 表示该文件是服务端专用，客户端必须跳过；否则装进 mods/ 会导致
-                // 启动直接崩溃。缺省（无 env）按需要安装处理。
+                String clientEnv = "required";
                 if (f.has("env") && f.get("env").isJsonObject()) {
-                    String clientEnv = safeStr(f.getAsJsonObject("env"), "client", "required");
+                    clientEnv = safeStr(f.getAsJsonObject("env"), "client", "required");
                     if ("unsupported".equalsIgnoreCase(clientEnv)) {
                         continue;
                     }
@@ -2339,7 +2441,8 @@ public final class ModpackManager {
                     }
                 }
                 String downloadUrl = mirrors.isEmpty() ? "" : mirrors.get(0);
-                files.add(new ModpackFile(path, hash, size, downloadUrl, null, null, mirrors, true, sha512));
+                files.add(new ModpackFile(path, hash, size, downloadUrl, null, null, mirrors,
+                        !"optional".equalsIgnoreCase(clientEnv), sha512));
             }
         }
 

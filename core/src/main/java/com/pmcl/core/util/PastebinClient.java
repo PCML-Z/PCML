@@ -13,10 +13,9 @@ import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * 轻量级 pastebin 上传客户端，用于分享游戏日志。
+ * 轻量级日志分享客户端。
  * <p>
- * 默认使用 paste.gg（无需 API Key，支持匿名上传）。
- * 上传后返回可直接访问的 URL，便于求助分享。
+ * 先上传到 mclo.gs，失败后再用 paste.gg。只把可打开的链接交给界面，不返回删除令牌。
  * <p>
  * 网络容错：复用 {@link com.pmcl.core.download.DownloadManager#httpClient()} 的 OkHttpClient，
  * 自动应用用户代理配置。
@@ -72,6 +71,81 @@ public final class PastebinClient {
     private static final int MAX_UPLOAD_CHARS = 1_500_000; // ~1.5MB 文本，防 OOM
 
     public String upload(String content, String name) throws IOException {
+        String safe = limit(content);
+        try {
+            return uploadMclo(safe);
+        } catch (IOException mclo) {
+            try {
+                return uploadPasteGg(safe, name);
+            } catch (IOException paste) {
+                throw new IOException(mclo.getMessage() + "；paste.gg: " + paste.getMessage(), paste);
+            }
+        }
+    }
+
+    /** 优先发到 mclo.gs。只接受它自己的 https 链接。 */
+    public String uploadMclo(String content) throws IOException {
+        String safe = limit(content);
+        JsonObject payload = new JsonObject();
+        payload.addProperty("content", safe);
+        payload.addProperty("source", "PMCL");
+        Request req = new Request.Builder()
+                .url("https://api.mclo.gs/1/log")
+                .post(RequestBody.create(new Gson().toJson(payload), JSON))
+                .header("Accept", "application/json")
+                .header("User-Agent", "PMCL-Launcher/1.0")
+                .build();
+        try (Response resp = http.newCall(req).execute()) {
+            String respBody = resp.body() != null ? resp.body().string() : "";
+            if (!resp.isSuccessful()) throw new IOException("mclo.gs HTTP " + resp.code());
+            String url = mcloUrl(respBody);
+            if (url == null) {
+                String error = "mclo.gs 没有返回链接";
+                try {
+                    JsonObject root = JsonParser.parseString(respBody).getAsJsonObject();
+                    if (root.has("error") && !root.get("error").isJsonNull()) {
+                        error = root.get("error").getAsString();
+                    }
+                } catch (RuntimeException ignored) {
+                }
+                throw new IOException(error);
+            }
+            return url;
+        }
+    }
+
+    static String mcloUrl(String json) {
+        try {
+            JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+            if (!root.has("success") || !root.get("success").getAsBoolean()) return null;
+            if (!root.has("url") || root.get("url").isJsonNull()) return null;
+            String url = root.get("url").getAsString();
+            java.net.URI uri = java.net.URI.create(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return null;
+            if (uri.getHost() == null || !uri.getHost().equalsIgnoreCase("mclo.gs")) return null;
+            return url;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String limit(String content) {
+        if (content == null) content = "";
+        String[] lines = content.split("\\R", -1);
+        if (lines.length > 25_000) {
+            StringBuilder tail = new StringBuilder("...[truncated by PMCL]...\n");
+            for (int i = lines.length - 25_000; i < lines.length; i++) {
+                tail.append(lines[i]).append('\n');
+            }
+            content = tail.toString();
+        }
+        if (content.length() > MAX_UPLOAD_CHARS) {
+            content = "...[truncated by PMCL]...\n" + content.substring(content.length() - MAX_UPLOAD_CHARS);
+        }
+        return content;
+    }
+
+    private String uploadPasteGg(String content, String name) throws IOException {
         String safeName = (name == null || name.isBlank()) ? "PMCL Log" : name;
         if (content == null) content = "";
         if (content.length() > MAX_UPLOAD_CHARS) {

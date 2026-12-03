@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
@@ -51,6 +52,7 @@ import com.pmcl.ui.viewmodel.listBackups
 import com.pmcl.ui.viewmodel.openWorldFolder
 import com.pmcl.ui.viewmodel.refreshDatapacks
 import com.pmcl.ui.viewmodel.refreshWorlds
+import com.pmcl.ui.viewmodel.quickPlayWorld
 import com.pmcl.ui.viewmodel.restoreWorld
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -387,6 +389,11 @@ private fun WorldRow(
 
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.quickPlayWorld(world) }) {
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(I18n.t("world.quickplay"))
+                }
                 Button(
                     onClick = {
                         backing = true

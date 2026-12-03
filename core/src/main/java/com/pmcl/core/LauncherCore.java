@@ -82,6 +82,9 @@ public final class LauncherCore {
     private final LaunchProfileBuilder profileBuilder;
     private final JavaRuntimeDownloader javaRuntimeDownloader;
     private final WorldManager worldManager;
+    private final com.pmcl.core.modpack.ThirdPartyPackCatalog packCatalog;
+    private final com.pmcl.core.server.DedicatedServerManager dedicatedServers;
+    private final com.pmcl.core.realms.RealmsClient realms;
     private final TimeMachine timeMachine;
     private final ScreenshotManager screenshotManager;
     private final RecordingManager recordingManager;
@@ -172,6 +175,10 @@ public final class LauncherCore {
                 config.getWorkDir().resolve("playtime.json"));
         this.pastebinClient = new PastebinClient(downloadManager.httpClient());
         this.profileBuilder = new LaunchProfileBuilder(config, preferences, downloadManager);
+        this.packCatalog = new com.pmcl.core.modpack.ThirdPartyPackCatalog(downloadManager);
+        this.dedicatedServers = new com.pmcl.core.server.DedicatedServerManager(
+                config, downloadManager, versionManager);
+        this.realms = new com.pmcl.core.realms.RealmsClient(downloadManager);
         this.javaRuntimeDownloader = new JavaRuntimeDownloader(config, downloadManager);
         this.worldManager = new WorldManager(config.getWorkDir());
         this.timeMachine = new TimeMachine(config.getWorkDir());
@@ -388,6 +395,9 @@ public final class LauncherCore {
     public ModDependencyResolver modDependencyResolver() { return modDependencyResolver; }
     public PlayTimeTracker playTimeTracker() { return playTimeTracker; }
     public PastebinClient pastebin() { return pastebinClient; }
+    public com.pmcl.core.modpack.ThirdPartyPackCatalog packCatalog() { return packCatalog; }
+    public com.pmcl.core.server.DedicatedServerManager dedicatedServers() { return dedicatedServers; }
+    public com.pmcl.core.realms.RealmsClient realms() { return realms; }
 
     public LaunchProfileBuilder profileBuilder() { return profileBuilder; }
 

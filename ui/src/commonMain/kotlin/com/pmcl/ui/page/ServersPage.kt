@@ -3,6 +3,8 @@ import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,6 +41,17 @@ import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.viewmodel.acceptRealmInvite
+import com.pmcl.ui.viewmodel.deleteDedicatedServer
+import com.pmcl.ui.viewmodel.installDedicatedServer
+import com.pmcl.ui.viewmodel.inviteToRealm
+import com.pmcl.ui.viewmodel.joinRealm
+import com.pmcl.ui.viewmodel.loadRealmBackups
+import com.pmcl.ui.viewmodel.realmWorldDownload
+import com.pmcl.ui.viewmodel.refreshDedicatedServers
+import com.pmcl.ui.viewmodel.refreshRealms
+import com.pmcl.ui.viewmodel.startDedicatedServer
+import com.pmcl.ui.viewmodel.stopDedicatedServer
 import com.pmcl.ui.viewmodel.loadFavoriteServers
 import com.pmcl.ui.viewmodel.pingAllServersFull
 import com.pmcl.ui.viewmodel.pingServerFull
@@ -81,6 +94,8 @@ fun ServersPage(vm: LauncherViewModel) {
                  fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { section = "list" }) { Text(I18n.t("servers.title")) }
+            TextButton(onClick = { section = "local" }) { Text(I18n.t("servers.section.local")) }
+            TextButton(onClick = { section = "realms" }) { Text(I18n.t("servers.section.realms")) }
             TextButton(onClick = { section = "opanel" }) { Text(I18n.t("servers.section.opanel")) }
             if (section == "list" && !restricted) {
                 IconButton(
@@ -99,7 +114,9 @@ fun ServersPage(vm: LauncherViewModel) {
         // 受限且停留在「服务器列表」分页：用大字提示替换列表（OPanel 管理标签仍保留可点）
         if (!(restricted && section == "list")) {
             Text(
-                if (section == "opanel") I18n.t("servers.opanel.hint") else I18n.t("servers.hint"),
+                if (section == "opanel") I18n.t("servers.opanel.hint")
+                else if (section == "local") I18n.t("servers.local.hint")
+                else I18n.t("servers.hint"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline
             )
@@ -121,6 +138,10 @@ fun ServersPage(vm: LauncherViewModel) {
                     )
                 }
             }
+        } else if (section == "local") {
+            LocalServerSection(vm, Modifier.weight(1f))
+        } else if (section == "realms") {
+            RealmsSection(vm, Modifier.weight(1f))
         } else if (section == "opanel") {
             OPanelManagePage(vm, Modifier.weight(1f))
         } else if (servers.isEmpty()) {
@@ -553,4 +574,167 @@ private fun ServerEditDialog(
             }
         }
     )
+}
+
+@Composable
+fun LocalServerSection(vm: LauncherViewModel, modifier: Modifier = Modifier) {
+    val servers by vm.dedicatedServers.collectAsState()
+    val log by vm.dedicatedLog.collectAsState()
+    val selectedVersion by vm.selectedVersion.collectAsState()
+    var name by remember { mutableStateOf("本地服务器") }
+    var version by remember(selectedVersion) {
+        mutableStateOf(
+            com.pmcl.core.version.MinecraftVersionIds.gameVersion(selectedVersion ?: "")
+                .ifBlank { "1.20.1" }
+        )
+    }
+    var loader by remember { mutableStateOf("vanilla") }
+    var loaderVersion by remember { mutableStateOf("") }
+    var memory by remember { mutableStateOf("2048") }
+    var eula by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.refreshDedicatedServers() }
+    Column(
+        modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            name, { name = it },
+            label = { Text(I18n.t("servers.local.name")) },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            version, { version = it },
+            label = { Text(I18n.t("servers.local.version")) },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("vanilla", "fabric", "forge", "neoforge").forEach { kind ->
+                FilterChip(selected = loader == kind, onClick = { loader = kind }, label = { Text(kind) })
+            }
+        }
+        if (loader != "vanilla") {
+            OutlinedTextField(
+                loaderVersion, { loaderVersion = it },
+                label = { Text(I18n.t("servers.local.loader_version")) },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        }
+        OutlinedTextField(
+            memory, { memory = it.filter { ch -> ch.isDigit() }.take(5) },
+            label = { Text(I18n.t("servers.local.memory")) },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = eula, onCheckedChange = { eula = it })
+            Text(I18n.t("servers.local.eula"), style = MaterialTheme.typography.bodySmall)
+        }
+        Button(
+            onClick = {
+                vm.installDedicatedServer(
+                    name, version, loader, loaderVersion, memory.toIntOrNull() ?: 2048, eula
+                )
+            },
+            enabled = eula && name.isNotBlank() && version.isNotBlank()
+        ) { Text(I18n.t("common.install")) }
+        servers.forEach { server ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(server.name, fontWeight = FontWeight.Bold)
+                    Text(
+                        listOf(server.gameVersion, server.loader, server.loaderVersion)
+                            .filter { it.isNotBlank() }.joinToString(" "),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (server.running) {
+                            OutlinedButton(onClick = { vm.stopDedicatedServer(server.id) }) {
+                                Text(I18n.t("servers.local.stop"))
+                            }
+                        } else {
+                            Button(
+                                onClick = { vm.startDedicatedServer(server.id) },
+                                enabled = server.eulaAccepted
+                            ) { Text(I18n.t("servers.local.start")) }
+                        }
+                        TextButton(onClick = { vm.deleteDedicatedServer(server.id) }) {
+                            Text(I18n.t("common.delete"))
+                        }
+                    }
+                }
+            }
+        }
+        if (log.isNotBlank()) {
+            Text(log, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+fun RealmsSection(vm: LauncherViewModel, modifier: Modifier = Modifier) {
+    val worlds by vm.realmsWorlds.collectAsState()
+    val invites by vm.realmInvites.collectAsState()
+    val backups by vm.realmBackups.collectAsState()
+    val download by vm.realmBackupUrl.collectAsState()
+    var player by remember { mutableStateOf("") }
+    var openRealm by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(Unit) { vm.refreshRealms() }
+    Column(
+        modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(I18n.t("servers.section.realms"), fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { vm.refreshRealms() }) { Text(I18n.t("common.refresh")) }
+        }
+        invites.forEach { invite ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${invite.worldName} · ${invite.owner}", modifier = Modifier.weight(1f))
+                Button(onClick = { vm.acceptRealmInvite(invite.id) }) {
+                    Text(I18n.t("servers.realms.accept"))
+                }
+            }
+        }
+        if (worlds.isEmpty()) {
+            Text(I18n.t("servers.realms.empty"), color = MaterialTheme.colorScheme.outline)
+        }
+        worlds.forEach { realm ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(realm.name, fontWeight = FontWeight.Bold)
+                    Text(realm.owner, style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.joinRealm(realm.id) }) { Text(I18n.t("servers.realms.join")) }
+                        OutlinedButton(onClick = {
+                            openRealm = realm.id
+                            vm.loadRealmBackups(realm.id)
+                        }) { Text(I18n.t("servers.realms.backups")) }
+                        OutlinedButton(onClick = { vm.realmWorldDownload(realm.id, realm.activeSlot) }) {
+                            Text(I18n.t("servers.realms.download"))
+                        }
+                    }
+                    OutlinedTextField(
+                        player, { player = it },
+                        label = { Text(I18n.t("servers.realms.player")) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = { vm.inviteToRealm(realm.id, player) },
+                        enabled = player.isNotBlank()
+                    ) { Text(I18n.t("servers.realms.invite")) }
+                    if (openRealm == realm.id) {
+                        backups.forEach { backup ->
+                            Text(
+                                listOf(backup.name, backup.id).filter { it.isNotBlank() }.joinToString(" "),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (download.isNotBlank()) {
+            Text(download, style = MaterialTheme.typography.labelSmall)
+        }
+    }
 }

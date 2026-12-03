@@ -89,6 +89,12 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 data class ContentManageTarget(val versionId: String, val instanceId: String)
 
+/** 整合包安装前，等用户勾选可选模组。future 完成 null 表示取消。 */
+data class OptionalModPrompt(
+    val preview: ModpackManager.ModpackPreview,
+    val future: java.util.concurrent.CompletableFuture<Set<String>?>
+)
+
 /**
  * 启动器主 ViewModel：UI 与 Java 内核之间的桥接层。
  */
@@ -158,6 +164,10 @@ class LauncherViewModel {
     /** 下载队列监听器引用（shutdown 时移除） */
     private var queueListener: java.util.function.Consumer<List<com.pmcl.core.download.DownloadQueueManager.QueueTask>>? = null
 
+    private val optionalGate = Any()
+    private val _optionalMods = MutableStateFlow<OptionalModPrompt?>(null)
+    val optionalMods: StateFlow<OptionalModPrompt?> = _optionalMods.asStateFlow()
+
     init {
         // 注入 video 模块的主菜单背景视频处理器（JavaCV 实现）
         // core 模块不依赖 video，通过接口注入避免循环依赖；video 模块未就绪时该功能降级不可用
@@ -177,6 +187,34 @@ class LauncherViewModel {
             delay(20_000)
             runTimeMachineBackupIfDue()
         }
+        core.modpacks().setOptionalChooser { preview ->
+            val future = java.util.concurrent.CompletableFuture<Set<String>?>()
+            val gate = optionalGate as java.lang.Object
+            synchronized(gate) {
+                while (_optionalMods.value != null) gate.wait(1_000)
+                _optionalMods.value = OptionalModPrompt(preview, future)
+            }
+            try {
+                future.get(30, java.util.concurrent.TimeUnit.MINUTES)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                future.complete(null)
+                null
+            } catch (e: InterruptedException) {
+                future.complete(null)
+                Thread.currentThread().interrupt()
+                throw e
+            } finally {
+                synchronized(gate) {
+                    if (_optionalMods.value?.future === future) _optionalMods.value = null
+                    gate.notifyAll()
+                }
+            }
+        }
+    }
+
+    /** 可选模组窗口点了安装或取消。skip 为 null 时整次导入取消。 */
+    fun finishOptionalMods(skip: Set<String>?) {
+        _optionalMods.value?.future?.complete(skip)
     }
 
     private fun checkUpdateOnStartup() {
@@ -507,6 +545,7 @@ class LauncherViewModel {
             }
             return
         }
+        try { core.dedicatedServers().stopAll() } catch (_: Throwable) {}
         try {
             preheatGeneration.incrementAndGet()
             preheatJob?.cancel()
@@ -4279,7 +4318,7 @@ class LauncherViewModel {
     }
 
     /**
-     * 上传当前游戏日志到 paste.gg，返回可分享的 URL。
+     * 上传当前游戏日志到 mclo.gs，失败时再试 paste.gg，返回可分享的 URL。
      */
     fun shareLogs(lines: List<String>? = null) {
         if (_logSharing.value) return
@@ -4476,6 +4515,17 @@ class LauncherViewModel {
     private val _instanceStatus = MutableStateFlow("")
     val instanceStatus: StateFlow<String> = _instanceStatus.asStateFlow()
 
+    internal val catalogPacks = MutableStateFlow<List<com.pmcl.core.modpack.ThirdPartyPackCatalog.Pack>>(emptyList())
+    internal val catalogReleases = MutableStateFlow<List<com.pmcl.core.modpack.ThirdPartyPackCatalog.Release>>(emptyList())
+    internal val catalogBusy = MutableStateFlow(false)
+    internal val dedicatedServers = MutableStateFlow<List<com.pmcl.core.server.DedicatedServerManager.Installed>>(emptyList())
+    internal val dedicatedLog = MutableStateFlow("")
+    internal val realmsWorlds = MutableStateFlow<List<com.pmcl.core.realms.RealmsClient.Realm>>(emptyList())
+    internal val realmInvites = MutableStateFlow<List<com.pmcl.core.realms.RealmsClient.Invite>>(emptyList())
+    internal val realmBackups = MutableStateFlow<List<com.pmcl.core.realms.RealmsClient.Backup>>(emptyList())
+    internal val realmBackupUrl = MutableStateFlow("")
+    internal val microsoftCapes = MutableStateFlow<List<com.pmcl.core.auth.SkinManager.Cape>>(emptyList())
+
     // 实例启动上下文：launch() 读取此字段决定是否按实例模式启动
     @PublishedApi @Volatile internal var _pendingInstanceDir: java.nio.file.Path? = null
     @PublishedApi @Volatile internal var _pendingInstanceInfo: InstanceInfo? = null
@@ -4571,7 +4621,7 @@ class LauncherViewModel {
     }
 
     /** 启动实例 */
-    fun launchInstance(instanceId: String) {
+    fun launchInstance(instanceId: String, quickPlay: com.pmcl.core.launch.QuickPlay? = null) {
         val info = _instances.value.find { it.getInstanceId() == instanceId } ?: return
         if (info.nativeClientId.isNotBlank()) {
             _selectedInstanceId.value = instanceId
@@ -4589,7 +4639,7 @@ class LauncherViewModel {
         val override = if (boundUuid.isNotEmpty()) {
             _accounts.value.find { it.getUuid() == boundUuid }
         } else null
-        launch(info.getBaseVersionId(), info.getInstanceDir(), info, override)
+        launch(info.getBaseVersionId(), info.getInstanceDir(), info, override, quickPlay = quickPlay)
     }
 
     /** 清除实例启动上下文与单次账户覆盖 */
@@ -4695,6 +4745,37 @@ class LauncherViewModel {
         } catch (e: Throwable) {
             _instanceStatus.value = I18n.t("status.instance_import_failed", e.message ?: I18n.t("common.unknown"))
             null
+        }
+    }
+
+    /** 把其他启动器里的实例复制进来，并带入离线账号和皮肤站账号。 */
+    fun importForeignLaunchers(found: List<com.pmcl.core.instance.ForeignLauncherImport.Found>) {
+        if (found.isEmpty()) return
+        scope.launch {
+            _instanceStatus.value = I18n.t("instance.import_foreign_working")
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    com.pmcl.core.instance.ForeignLauncherImport.importAll(found, core.instances())
+                }
+                if (result.accounts.isNotEmpty()) {
+                    synchronized(accountLock) {
+                        var store = AccountStore(_accounts.value, _account.value?.getUuid())
+                        val keep = _account.value?.getUuid()
+                        for (acc in result.accounts) store = store.upsert(acc)
+                        if (keep != null) store = store.select(keep)
+                        saveStore(store)
+                    }
+                }
+                loadInstances()
+                val done = I18n.t("instance.import_foreign_done", result.instances.size)
+                val accounts = if (result.accounts.isEmpty()) ""
+                    else " " + I18n.t("instance.import_foreign_accounts", result.accounts.size)
+                val microsoft = if (result.microsoftNames.isEmpty()) ""
+                    else " " + I18n.t("instance.import_foreign_ms", result.microsoftNames.joinToString("、"))
+                _instanceStatus.value = done + accounts + microsoft
+            } catch (e: Throwable) {
+                _instanceStatus.value = I18n.t("status.instance_import_failed", e.message ?: I18n.t("common.unknown"))
+            }
         }
     }
 
