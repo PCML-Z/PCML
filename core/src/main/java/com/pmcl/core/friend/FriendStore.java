@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import com.pmcl.core.auth.TokenEncryptor;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -36,6 +37,11 @@ public final class FriendStore {
     private final Map<String, GroupEntry> groups = new ConcurrentHashMap<>();
     private final Map<String, List<StoredMessage>> conversations = new ConcurrentHashMap<>();
     private final Path groupsFile;
+    /** 对应文件解析失败后为 false，拒绝把空列表写回去。 */
+    private boolean friendsWritable = true;
+    private boolean groupsWritable = true;
+    /** 某条聊天记录解析失败后，禁止用新消息覆盖那个文件。 */
+    private final Set<String> blockedConversations = ConcurrentHashMap.newKeySet();
 
     public FriendStore(Path dataDir) {
         this.dataDir = dataDir;
@@ -63,9 +69,9 @@ public final class FriendStore {
                 String json = Files.readString(friendsFile, StandardCharsets.UTF_8);
                 Type type = new TypeToken<List<FriendEntry>>() {}.getType();
                 List<FriendEntry> entries = GSON.fromJson(json, type);
+                if (entries == null) throw new IOException("好友列表无法解析");
                 boolean needsResave = false;
-                if (entries != null) {
-                    for (FriendEntry entry : entries) {
+                for (FriendEntry entry : entries) {
                         if (entry.identity != null && FriendIdentity.isValid(entry.identity)) {
                             if (entry.authSecret != null && !entry.authSecret.isEmpty()) {
                                 if (!TokenEncryptor.isEncrypted(entry.authSecret)) {
@@ -80,14 +86,17 @@ public final class FriendStore {
                             }
                             friends.put(entry.identity, entry);
                         }
-                    }
                 }
+                friendsWritable = true;
                 if (needsResave) {
                     System.err.println("[FriendStore] 迁移 friends.json authSecret 为加密存储");
                     saveFriends();
                 }
             } catch (Exception e) {
-                System.err.println("[FriendStore] 加载好友列表失败: " + e.getMessage());
+                friends.clear();
+                friendsWritable = false;
+                FileUtils.copyCorruptSibling(friendsFile);
+                System.err.println("[FriendStore] 好友列表无法解析，已保留原文件: " + e.getMessage());
             }
         }
 
@@ -125,6 +134,10 @@ public final class FriendStore {
 
     /** 保存好友列表（authSecret 经 TokenEncryptor 加密落盘；内存保持明文） */
     public synchronized void saveFriends() {
+        if (!friendsWritable) {
+            System.err.println("[FriendStore] 好友列表无法解析，拒绝覆盖");
+            return;
+        }
         try {
             List<FriendEntry> toWrite = new ArrayList<>();
             for (FriendEntry src : friends.values()) {
@@ -162,6 +175,10 @@ public final class FriendStore {
 
     /** 保存某好友或聊天组的聊天记录 */
     public synchronized void saveMessages(String identity) {
+        if (blockedConversations.contains(identity)) {
+            System.err.println("[FriendStore] 聊天记录无法解析，拒绝覆盖: " + identity);
+            return;
+        }
         try {
             List<StoredMessage> msgs = conversations.getOrDefault(identity, Collections.emptyList());
             String json = GSON.toJson(msgs);
@@ -179,11 +196,14 @@ public final class FriendStore {
             String json = Files.readString(file, StandardCharsets.UTF_8);
             Type type = new TypeToken<List<StoredMessage>>() {}.getType();
             List<StoredMessage> msgs = GSON.fromJson(json, type);
-            if (msgs != null) {
-                conversations.put(key, new CopyOnWriteArrayList<>(msgs));
-            }
+            if (msgs == null) throw new IOException("聊天记录无法解析");
+            conversations.put(key, new CopyOnWriteArrayList<>(msgs));
+            blockedConversations.remove(key);
         } catch (Exception e) {
-            System.err.println("[FriendStore] 加载聊天记录失败 (" + key + "): " + e.getMessage());
+            conversations.remove(key);
+            blockedConversations.add(key);
+            FileUtils.copyCorruptSibling(file);
+            System.err.println("[FriendStore] 聊天记录无法解析，已保留原文件 (" + key + "): " + e.getMessage());
         }
     }
 
@@ -193,18 +213,26 @@ public final class FriendStore {
             String json = Files.readString(groupsFile, StandardCharsets.UTF_8);
             Type type = new TypeToken<List<GroupEntry>>() {}.getType();
             List<GroupEntry> entries = GSON.fromJson(json, type);
-            if (entries == null) return;
+            if (entries == null) throw new IOException("聊天组无法解析");
             for (GroupEntry entry : entries) {
                 if (entry == null || entry.id == null || entry.name == null) continue;
                 if (entry.members == null) entry.members = new ArrayList<>();
                 groups.put(entry.id, entry);
             }
+            groupsWritable = true;
         } catch (Exception e) {
-            System.err.println("[FriendStore] 加载聊天组失败: " + e.getMessage());
+            groups.clear();
+            groupsWritable = false;
+            FileUtils.copyCorruptSibling(groupsFile);
+            System.err.println("[FriendStore] 聊天组无法解析，已保留原文件: " + e.getMessage());
         }
     }
 
     public synchronized void saveGroups() {
+        if (!groupsWritable) {
+            System.err.println("[FriendStore] 聊天组无法解析，拒绝覆盖");
+            return;
+        }
         try {
             String json = GSON.toJson(new ArrayList<>(groups.values()));
             atomicWrite(groupsFile, json);
@@ -259,6 +287,10 @@ public final class FriendStore {
 
     /** 添加好友 */
     public void addFriend(String identity, String displayName, String ip, int port) {
+        if (!friendsWritable) {
+            System.err.println("[FriendStore] 好友列表无法解析，拒绝添加");
+            return;
+        }
         friends.computeIfAbsent(identity, k -> {
             FriendEntry entry = new FriendEntry();
             entry.identity = identity;
@@ -358,9 +390,17 @@ public final class FriendStore {
 
     /** 删除好友 */
     public void removeFriend(String identity) {
+        if (!friendsWritable) {
+            System.err.println("[FriendStore] 好友列表无法解析，拒绝在删除时覆盖");
+            return;
+        }
         friends.remove(identity);
         conversations.remove(identity);
         saveFriends();
+        if (blockedConversations.contains(identity)) {
+            System.err.println("[FriendStore] 聊天记录无法解析，未删除原文件: " + identity);
+            return;
+        }
         try {
             Files.deleteIfExists(messagesDir.resolve(identity.replace("-", "") + ".json"));
         } catch (IOException e) {
@@ -379,16 +419,28 @@ public final class FriendStore {
     }
 
     public void putGroup(GroupEntry entry) {
+        if (!groupsWritable) {
+            System.err.println("[FriendStore] 聊天组无法解析，拒绝添加");
+            return;
+        }
         if (entry == null || entry.id == null) return;
         groups.put(entry.id, entry);
         saveGroups();
     }
 
     public void removeGroup(String id) {
+        if (!groupsWritable) {
+            System.err.println("[FriendStore] 聊天组无法解析，拒绝在删除时覆盖");
+            return;
+        }
         groups.remove(id);
         String key = groupKey(id);
         conversations.remove(key);
         saveGroups();
+        if (blockedConversations.contains(key)) {
+            System.err.println("[FriendStore] 聊天组记录无法解析，未删除原文件: " + id);
+            return;
+        }
         try {
             Files.deleteIfExists(messagesDir.resolve("g-" + id.replace("-", "") + ".json"));
         } catch (IOException e) {

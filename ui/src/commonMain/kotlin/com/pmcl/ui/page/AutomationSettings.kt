@@ -51,13 +51,13 @@ import java.util.UUID
 
 private const val JAVA_TEMPLATE = """public class Main {
     public static void main(String[] args) {
-        System.out.println("Proxima ML");
+        System.out.println("PMCL");
     }
 }
 """
 
 private const val KOTLIN_TEMPLATE = """fun main() {
-    println("Proxima ML")
+    println("PMCL")
 }
 """
 

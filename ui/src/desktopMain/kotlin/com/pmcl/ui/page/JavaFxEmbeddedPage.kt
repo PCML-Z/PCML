@@ -30,39 +30,35 @@ import javafx.scene.Parent
 import javafx.scene.Scene
 import javafx.scene.paint.Color as FxColor
 import java.awt.Dimension
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.HierarchyEvent
 import java.util.Collections
+import java.util.Timer
+import java.util.TimerTask
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 通用 JavaFX 嵌入页：把任意插件提供的 [JavaFxContent]（JavaFX 场景根）
- * 嵌入 PMCL 主窗口。这是 HMCL 嵌入（HmclEmbedder）的泛化——任何插件
- * 都能用 `PluginContext.registerJavaFxPage` 获得 JavaFX 嵌入能力。
+ * 通用 JavaFX 嵌入页。
  *
- * 嵌入链路：`JavaFX Parent → Scene → JFXPanel（JavaFX-Swing 桥）→
- * 不透明 JPanel 锚点 → Compose SwingPanel`。
- *
- * ## 关键细节（WikiWebView / HmclEmbedder 经验，缺一个就会白屏/卡死/泄漏）
- *
- * - 透明窗口下直接挂 JFXPanel 会白屏：外层必须用不透明 heavyweight JPanel
- *   包裹作合成锚点，并关闭 AWT 双缓冲（避免与 Prism 叠加渲染卡顿）
- * - JFXPanel 需 preferredSize 兜底，否则首次布局 0x0 白屏
- * - 插件代码在 FX 线程执行时临时设置 contextClassLoader 为插件类加载器，
- *   FXMLLoader / ServiceLoader / 反射才能找到插件类
- * - 场景按 [JavaFxContent] 实例缓存：页面离开仅解除挂载，再次进入直接复用
- *   （状态不丢失，createRoot 不重跑）
- * - 清理分线程：`panel.setScene(null)` 在 FX 线程执行；
- *   `JFXPanel.removeNotify` 必须在 FX 线程外（EDT）执行，否则可能死锁；均带超时兜底
+ * 透明窗口里单独放 JFXPanel，NSView 没有不透明的父层可合成，画面是空的。
+ * 外层用不透明 JPanel 当锚点，并在 setBounds 里把 JFXPanel 撑满：Compose 不会走 BorderLayout。
+ * 不能改写 JFXPanel.paintComponent，像素是它画上去的。
+ * 场景必须等面板 displayable 之后再挂。挂早了，嵌入舞台会被标成已显示，之后不再出像素。
+ * 不用 javax.swing.Timer：它在 JavaFX 线程上创建时不会触发，场景就一直留在屏幕外。
  */
 @Composable
 fun JavaFxEmbeddedPage(content: JavaFxContent, modifier: Modifier = Modifier) {
     var error by remember(content) { mutableStateOf<String?>(null) }
+    // 页面动画会先组合一次再丢掉。锚点必须跟这次组合走，不能按插件实例拆掉下一次的面板。
+    val anchor = remember(content) { SceneAnchor(content) }
 
     Box(modifier.fillMaxSize()) {
         if (error != null) {
-            // 构建失败：错误占位（不崩溃主窗口，与 SafePluginPage 行为一致）
             Column(
                 Modifier.fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -82,149 +78,250 @@ fun JavaFxEmbeddedPage(content: JavaFxContent, modifier: Modifier = Modifier) {
             }
         } else {
             SwingPanel(
-                background = Color.White,
+                background = Color(0xFFF4EDDD),
                 modifier = Modifier.fillMaxSize(),
                 factory = {
-                    // 关键（对齐 HmclEmbedder 已验证的嵌入方式）：
-                    // Compose 的 SwingPanel 内部 SwingInteropViewGroup 用 layout=null，
-                    // 只对最外层 component 手动 setBounds，不会触发它内部的 LayoutManager。
-                    // 之前用 wrapper JPanel(BorderLayout) 包 JFXPanel，wrapper 拿到尺寸后
-                    // BorderLayout 从未执行 → JFXPanel 保持 0x0 → 白屏。
-                    // 因此必须直接把 JFXPanel 作为 SwingPanel 的 component（hmcl 同款）。
                     System.setProperty("javafx.macosx.embed", "true")
-                    val jfxPanel = object : JFXPanel() {
-                        override fun getPreferredSize(): Dimension {
-                            val p = super.getPreferredSize()
-                            return if (p.width <= 0 || p.height <= 0) Dimension(1000, 700) else p
-                        }
-                    }
-                    jfxPanel.isOpaque = true
-                    jfxPanel.background = java.awt.Color.WHITE
-
-                    attachScene(content, jfxPanel) { e -> error = e }
-                    jfxPanel
+                    appendEmbedLog("factory anchor")
+                    attachScene(content, anchor) { message -> error = message }
+                    anchor
                 }
             )
         }
     }
 
-    DisposableEffect(content) {
-        onDispose {
-            // 仅解除挂载；Scene 保留在缓存中，再次进入时直接复用
-            detachScene(content)
-        }
+    DisposableEffect(anchor) {
+        onDispose { releaseAnchor(anchor) }
     }
 }
 
 /**
- * 场景缓存：key 为插件注册的 [JavaFxContent] 实例（插件存续期间被
- * RegisteredPage 强引用；插件卸载后条目随弱引用回收）。
- * 一个 Scene 同一时刻只能挂在一个 JFXPanel 上；detach 后可重新 attach。
+ * 不透明锚点。Compose 只对工厂返回的组件 setBounds，不会给子组件布局。
  */
-private val sceneCache: MutableMap<JavaFxContent, Scene> =
-    Collections.synchronizedMap(WeakHashMap<JavaFxContent, Scene>())
-
-/** 当前挂载场景的面板（页面可见期间有效；detach 时取用） */
-private val activePanels = ConcurrentHashMap<JavaFxContent, JFXPanel>()
-
-/** 把（缓存的）场景挂到面板；首次进入时在 FX 线程调用 createRoot 构建。 */
-private fun attachScene(content: JavaFxContent, panel: JFXPanel, onError: (String) -> Unit) {
-    activePanels[content] = panel
-    val cached = sceneCache[content]
-    if (cached != null) {
-        // 二次进入：直接复用（Scene 从上个 panel detach 后可重新挂载）
-        Platform.runLater {
-            try {
-                attachWhenDisplayable(panel, cached, 0)
-            } catch (e: Throwable) {
-                e.printStackTrace()
-                onError("Failed to re-attach cached JavaFX scene: ${e.message ?: e.toString()}")
-            }
-        }
-        return
+private class SceneAnchor(val content: JavaFxContent) : javax.swing.JPanel() {
+    val jfxPanel: JFXPanel = object : JFXPanel() {
+        override fun getPreferredSize(): Dimension = Dimension(1000, 700)
     }
 
-    // 首次进入：FX 线程构建场景根并缓存
+    init {
+        layout = null
+        isOpaque = true
+        isDoubleBuffered = false
+        background = java.awt.Color(0xF4, 0xED, 0xDD)
+        add(jfxPanel)
+        addHierarchyListener { event ->
+            if (event.changeFlags and (HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() or HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L) {
+                installPending(this)
+            }
+        }
+        addComponentListener(object : ComponentAdapter() {
+            override fun componentShown(e: ComponentEvent) = installPending(this@SceneAnchor)
+            override fun componentResized(e: ComponentEvent) = installPending(this@SceneAnchor)
+        })
+    }
+
+    override fun getPreferredSize(): Dimension = Dimension(1000, 700)
+
+    override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
+        super.setBounds(x, y, width, height)
+        jfxPanel.setBounds(0, 0, width, height)
+        installPending(this)
+    }
+
+    override fun doLayout() {
+        jfxPanel.setBounds(0, 0, width, height)
+    }
+}
+
+private val sceneCache: MutableMap<JavaFxContent, Scene> =
+    Collections.synchronizedMap(WeakHashMap())
+
+private val activeAnchors = ConcurrentHashMap<JavaFxContent, SceneAnchor>()
+
+private val pendingScenes = ConcurrentHashMap<JavaFxContent, Scene>()
+
+private val installed = ConcurrentHashMap.newKeySet<JavaFxContent>()
+
+private val structureLogged = AtomicBoolean(false)
+
+private val attachTimers = ConcurrentHashMap<JavaFxContent, Timer>()
+
+private fun attachScene(content: JavaFxContent, anchor: SceneAnchor, onError: (String) -> Unit) {
+    activeAnchors[content] = anchor
+    val cached = sceneCache[content]
+    if (cached != null) {
+        pendingScenes[content] = cached
+        installPending(anchor)
+        ensureAttachTimer(content)
+        return
+    }
     Platform.runLater {
         try {
             val root = buildWithPluginClassloader(content)
-            val scene = Scene(root, FxColor.WHITE)
+            val scene = root.scene ?: Scene(root, FxColor.web("#f4eddd"))
             sceneCache[content] = scene
-            attachWhenDisplayable(panel, scene, 0)
-        } catch (e: Throwable) {
-            e.printStackTrace()
-            onError(e.message ?: e.toString())
+            pendingScenes[content] = scene
+            val childCount = (root as? javafx.scene.layout.Pane)?.children?.size ?: -1
+            appendEmbedLog(
+                "root built scene=${scene.width}x${scene.height} children=$childCount " +
+                    "window=${scene.window?.javaClass?.simpleName} showing=${scene.window?.isShowing} " +
+                    "anchor=${anchor.width}x${anchor.height} displayable=${anchor.isDisplayable} " +
+                    "jfx=${anchor.jfxPanel.isDisplayable}"
+            )
+            javax.swing.SwingUtilities.invokeLater { installPending(anchor) }
+            ensureAttachTimer(content)
+        } catch (error: Throwable) {
+            error.printStackTrace()
+            appendEmbedLog("build failed ${error.javaClass.name}: ${error.message}")
+            onError(error.message ?: error.toString())
         }
     }
 }
 
-/**
- * 关键修复：JFXPanel 必须「真正显示」（addNotify 且尺寸非零）后再挂 scene。
- *
- * JFXPanel 内部在 addNotify 时才创建 EmbeddedWindow；若在它尚未显示时就 setScene，
- * scene.window 为 null、FX pulse 不启动、AnimationTimer 一帧都不跑、尺寸也不传播 ——
- * 表现为插件页面白屏。hmcl-embed 之所以正常，是因为它的 scene 是 `stage.show()` 之后
- * 偷来的（渲染循环已跑起来）。这里用 EDT + 轮询 isDisplayable 等待面板真正显示。
- */
-private fun attachWhenDisplayable(panel: JFXPanel, scene: Scene, attempts: Int) {
-    val ready = panel.isDisplayable && panel.width > 0 && panel.height > 0
-    if (ready) {
-        panel.scene = scene
-        System.err.println(
-            "[JFXEmbed] scene attached: panel=${panel.width}x${panel.height} " +
-            "displayable=${panel.isDisplayable} scene=${scene.width}x${scene.height}"
-        )
-        return
+/** java.util.Timer 不依赖 Swing 的事件队列。面板一有尺寸就把场景挂上。 */
+private fun ensureAttachTimer(content: JavaFxContent) {
+    if (attachTimers.containsKey(content)) return
+    val timer = Timer("pmcl-jfx-attach", true)
+    timer.scheduleAtFixedRate(object : TimerTask() {
+        var ticks = 0
+        override fun run() {
+            ticks++
+            val present = activeAnchors.containsKey(content)
+            if (ticks == 1 || !present) {
+                appendEmbedLog("timer tick$ticks present=$present installed=${installed.contains(content)}")
+            }
+            if (!present || installed.contains(content)) {
+                cancel()
+                return
+            }
+            val anchor = activeAnchors[content] ?: return
+            if (ticks == 1 || ticks % 10 == 0) {
+                appendEmbedLog(
+                    "tick$ticks displayable=${anchor.isDisplayable} showing=${anchor.isShowing} " +
+                        "size=${anchor.width}x${anchor.height} jfx=${anchor.jfxPanel.width}x${anchor.jfxPanel.height}"
+                )
+            }
+            javax.swing.SwingUtilities.invokeLater { installPending(anchor) }
+        }
+    }, 50L, 200L)
+    attachTimers[content] = timer
+}
+
+private val skipLogs = java.util.concurrent.atomic.AtomicInteger()
+
+private fun installPending(anchor: SceneAnchor) {
+    val content = anchor.content
+    val scene = pendingScenes[content] ?: return
+    if (installed.contains(content)) return
+    if (anchor.isDisplayable && !anchor.jfxPanel.isDisplayable) {
+        try {
+            anchor.jfxPanel.addNotify()
+        } catch (_: Throwable) {
+        }
     }
-    if (attempts < 60) { // 最多约 3 秒
-        javax.swing.SwingUtilities.invokeLater {
-            attachWhenDisplayable(panel, scene, attempts + 1)
+    val ready = anchor.isDisplayable && anchor.width > 1 && anchor.height > 1 && anchor.jfxPanel.isDisplayable
+    if (!ready) {
+        if (skipLogs.incrementAndGet() <= 8) {
+            appendEmbedLog(
+                "skip displayable=${anchor.isDisplayable} showing=${anchor.isShowing} " +
+                    "size=${anchor.width}x${anchor.height} jfxDisplayable=${anchor.jfxPanel.isDisplayable} " +
+                    "jfx=${anchor.jfxPanel.width}x${anchor.jfxPanel.height}"
+            )
         }
         return
     }
-    System.err.println(
-        "[JFXEmbed] WARN: panel never became displayable after ${attempts} attempts " +
-        "(size=${panel.width}x${panel.height} displayable=${panel.isDisplayable}); forcing setScene"
-    )
-    try { panel.scene = scene } catch (_: Throwable) {}
+    if (!installed.add(content)) return
+    anchor.jfxPanel.setBounds(0, 0, anchor.width, anchor.height)
+    Platform.runLater {
+        try {
+            val root = scene.root
+            root.opacity = 1.0
+            root.scaleX = 1.0
+            root.scaleY = 1.0
+            root.translateX = 0.0
+            root.translateY = 0.0
+            if (anchor.jfxPanel.scene !== scene) anchor.jfxPanel.scene = scene
+            appendEmbedLog(
+                "scene set panel=${anchor.jfxPanel.width}x${anchor.jfxPanel.height} " +
+                    "scene=${scene.width}x${scene.height} window=${scene.window?.javaClass?.simpleName} " +
+                    "showing=${scene.window?.isShowing} fill=${scene.fill}"
+            )
+            javax.swing.SwingUtilities.invokeLater {
+                anchor.jfxPanel.repaint()
+                anchor.repaint()
+            }
+            Platform.runLater { logStructure(scene) }
+        } catch (error: Throwable) {
+            installed.remove(content)
+            appendEmbedLog("scene set failed ${error.javaClass.name}: ${error.message}")
+            error.printStackTrace()
+        }
+    }
 }
 
-/**
- * 在插件类加载器上下文中构建场景根：
- * FXMLLoader / ServiceLoader / Class.forName 走 contextClassLoader，
- * 不设置会解析到宿主加载器而抛 ClassNotFoundException（HMCL 嵌入的关键教训）。
- * 构建完成后恢复原 contextClassLoader，避免污染共享 FX 线程。
- */
+private fun logStructure(scene: Scene) {
+    if (!structureLogged.compareAndSet(false, true)) return
+    val root = scene.root ?: return
+    try {
+        root.applyCss()
+        if (root is Parent) root.layout()
+    } catch (error: Throwable) {
+        appendEmbedLog("layout failed ${error.javaClass.name}: ${error.message}")
+    }
+    val child = (root as? Parent)?.childrenUnmodifiable?.firstOrNull()
+    appendEmbedLog("laid out ${fmt(root)} / ${fmt(child)}")
+}
+
+private fun fmt(node: javafx.scene.Node?): String {
+    if (node == null) return "none"
+    val bounds = node.layoutBounds
+    val clip = node.clip?.boundsInParent
+    return "${node.javaClass.simpleName} ${bounds.width.toInt()}x${bounds.height.toInt()} " +
+        "opacity=${node.opacity} clip=${clip?.width?.toInt()}x${clip?.height?.toInt()}"
+}
+
 private fun buildWithPluginClassloader(content: JavaFxContent): Parent {
-    val fxThread = Thread.currentThread()
-    val previous = fxThread.contextClassLoader
-    return try {
-        fxThread.contextClassLoader = content.javaClass.classLoader
-        content.createRoot()
-    } finally {
-        fxThread.contextClassLoader = previous
+    Thread.currentThread().contextClassLoader = content.javaClass.classLoader
+    return content.createRoot()
+}
+
+private fun appendEmbedLog(line: String) {
+    try {
+        java.nio.file.Files.writeString(
+            java.nio.file.Path.of(System.getProperty("user.home"), ".pmcl", "jfx-embed.log"),
+            line + "\n",
+            java.nio.file.StandardOpenOption.CREATE,
+            java.nio.file.StandardOpenOption.APPEND
+        )
+    } catch (_: Throwable) {
     }
 }
 
-/** 页面离开：FX 线程解除 Scene 挂载；EDT 上 removeNotify 释放面板（带超时）。 */
-private fun detachScene(content: JavaFxContent) {
-    val panel = activePanels.remove(content) ?: return
-    // FX 线程：Scene 从 JFXPanel 摘下（Scene 保留在缓存中供再次进入复用）
+/** 只拆这次组合自己的面板。动画里先丢掉的那次不能把正在显示的面板拆掉。 */
+private fun releaseAnchor(anchor: SceneAnchor) {
+    val content = anchor.content
+    if (activeAnchors[content] !== anchor) {
+        appendEmbedLog("release ignored stale")
+        return
+    }
+    appendEmbedLog("release live")
+    attachTimers.remove(content)?.cancel()
+    installed.remove(content)
+    pendingScenes.remove(content)
+    activeAnchors.remove(content)
     try {
         Platform.runLater {
             try {
-                panel.scene = null
+                anchor.jfxPanel.scene = null
             } catch (_: Throwable) {
             }
         }
     } catch (_: Throwable) {
-        // JavaFX toolkit 已关闭等场景：忽略
         return
     }
-    // removeNotify 必须在 FX 线程外执行；onDispose 在 EDT 上运行可直接调用
     if (javax.swing.SwingUtilities.isEventDispatchThread()) {
         try {
-            panel.removeNotify()
+            anchor.jfxPanel.removeNotify()
         } catch (_: Throwable) {
         }
     } else {
@@ -232,7 +329,7 @@ private fun detachScene(content: JavaFxContent) {
         try {
             javax.swing.SwingUtilities.invokeLater {
                 try {
-                    panel.removeNotify()
+                    anchor.jfxPanel.removeNotify()
                 } catch (_: Throwable) {
                 } finally {
                     done.countDown()
@@ -244,13 +341,6 @@ private fun detachScene(content: JavaFxContent) {
     }
 }
 
-/**
- * 把 [JavaFxEmbeddedPage] 注册为全局工厂，供 `:core` 的
- * PluginContextImpl.registerJavaFxPage 取用。
- *
- * 必须在插件系统启用任何 JavaFX 插件之前调用（`main()` 早期），
- * 与 [registerEmbeddedWebViewFactory] 同一注册点。
- */
 fun registerJavaFxPageFactory() {
     JavaFxPageFactories.register(
         JavaFxPageFactory { content ->

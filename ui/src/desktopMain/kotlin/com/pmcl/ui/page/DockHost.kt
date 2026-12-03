@@ -22,11 +22,11 @@ import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.util.concurrent.atomic.AtomicReference
 
-/** 主窗口标题是「Proxima ML」加版本号。Studio 和悬浮窗用别的标题，不能算进来。 */
+/** 主窗口标题是「PMCL」加版本号。Studio 和悬浮窗用别的标题，不能算进来。 */
 private fun isLauncherWindowTitle(title: String): Boolean {
-    if (title == "Proxima ML") return true
-    if (!title.startsWith("Proxima ML ")) return false
-    val rest = title.removePrefix("Proxima ML ")
+    if (title == "PMCL") return true
+    if (!title.startsWith("PMCL ")) return false
+    val rest = title.removePrefix("PMCL ")
     return rest.firstOrNull()?.isDigit() == true
 }
 

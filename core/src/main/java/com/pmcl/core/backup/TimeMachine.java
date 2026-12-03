@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.pmcl.core.migration.GameDriveRelocation;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -60,6 +61,8 @@ public final class TimeMachine {
     private final Path workDir;
     private final Path store;
     private final Object lock = new Object();
+    /** 同一进程里只为损坏的 settings.json 复制一次。 */
+    private boolean settingsCorruptNoted;
 
     public TimeMachine(Path workDir) {
         this.workDir = workDir.toAbsolutePath().normalize();
@@ -214,13 +217,23 @@ public final class TimeMachine {
             settings.screenshots = bool(obj, "screenshots", true);
             settings.skins = bool(obj, "skins", true);
             settings.launcher = bool(obj, "launcher", false);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            noteCorruptSettings(file);
             return new Settings();
         }
         return sanitize(settings);
     }
 
     public void saveSettings(Settings settings) throws IOException {
+        Path file = store.resolve("settings.json");
+        if (Files.isRegularFile(file)) {
+            try {
+                JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            } catch (RuntimeException | IOException e) {
+                noteCorruptSettings(file);
+                throw new IOException("时光机设置无法解析", e);
+            }
+        }
         Settings clean = sanitize(settings);
         JsonObject obj = new JsonObject();
         obj.addProperty("schedule", clean.schedule);
@@ -234,6 +247,12 @@ public final class TimeMachine {
         obj.addProperty("skins", clean.skins);
         obj.addProperty("launcher", clean.launcher);
         writeJson(store.resolve("settings.json"), obj);
+    }
+
+    private void noteCorruptSettings(Path file) {
+        if (settingsCorruptNoted) return;
+        settingsCorruptNoted = true;
+        FileUtils.copyCorruptSibling(file);
     }
 
     public List<Snapshot> listSnapshots() {

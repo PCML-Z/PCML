@@ -683,7 +683,7 @@ private fun readDarkThemePref(path: String): Boolean {
 private fun pmclWindowTitle(): String {
     val info = com.pmcl.core.LauncherBuildInfo.load()
     val version = info.binaryVersion()
-    val base = if (version.isBlank()) "Proxima ML" else "Proxima ML $version"
+    val base = if (version.isBlank()) "PMCL" else "PMCL $version"
     return if (info.channel() == "release") base else "$base (非发行版本)"
 }
 

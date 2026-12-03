@@ -4264,7 +4264,7 @@ class LauncherViewModel {
             val path = java.nio.file.Paths.get(targetPath)
             java.nio.file.Files.createDirectories(path.parent)
             val content = buildString {
-                append("Proxima ML 游戏日志\n")
+                append("PMCL 游戏日志\n")
                 append("导出时间: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date())).append("\n")
                 append("=").append("=".repeat(60)).append("\n\n")
                 append(logs.map { it.text }.joinToString("\n"))
@@ -4295,7 +4295,7 @@ class LauncherViewModel {
         scope.launch {
             try {
                 val content = redactSensitiveLogContent(texts.joinToString("\n"))
-                val name = "ProximaML-Log-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(java.util.Date())}"
+                val name = "PMCL-Log-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(java.util.Date())}"
                 val url = core.pastebin().upload(content, name)
                 _shareUrl.value = url
                 _status.value = I18n.t("status.logs_uploaded")

@@ -15,6 +15,7 @@ import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
+import com.pmcl.core.util.FileUtils;
 
 import javax.imageio.ImageIO;
 import java.awt.*;
@@ -57,6 +58,8 @@ public final class FriendIdentityManager {
     private volatile byte[] ed25519Public;
     private volatile byte[] x25519Private;
     private volatile byte[] x25519Public;
+    /** 身份文件解析失败后为 false。内存里可以用临时身份，但不能写回原文件。 */
+    private volatile boolean identityWritable = true;
 
     public FriendIdentityManager(Path dataDir) {
         this.dataDir = dataDir;
@@ -364,18 +367,28 @@ public final class FriendIdentityManager {
             String json = Files.readString(file, StandardCharsets.UTF_8);
             Type type = new TypeToken<Map<String, String>>() {}.getType();
             Map<String, String> data = GSON.fromJson(json, type);
+            if (data == null) throw new IOException("好友身份无法解析");
             String idStr = data.getOrDefault("id", "");
             if (!FriendIdentity.isValid(idStr)) {
-                generateNewIdentity();
+                refuseIdentityOverwrite(file, "好友身份无法解析");
                 return;
             }
             this.identity = FriendIdentity.parse(idStr);
             this.displayName = data.getOrDefault("name", System.getProperty("user.name", "Player"));
             this.backgroundPath = data.getOrDefault("bg", null);
             loadKeysFromMap(data);
+            identityWritable = true;
         } catch (Exception e) {
-            generateNewIdentity();
+            refuseIdentityOverwrite(file, e.getMessage());
         }
+    }
+
+    /** 本次启动用临时身份，原文件留在原地。 */
+    private void refuseIdentityOverwrite(Path file, String message) {
+        identityWritable = false;
+        FileUtils.copyCorruptSibling(file);
+        generateNewIdentity();
+        System.err.println("[FriendIdentity] 身份文件无法解析，已保留原文件: " + message);
     }
 
     private void loadKeysFromMap(Map<String, String> data) {
@@ -400,6 +413,10 @@ public final class FriendIdentityManager {
     }
 
     private void saveIdentity() {
+        if (!identityWritable) {
+            System.err.println("[FriendIdentity] 身份文件无法解析，拒绝覆盖");
+            return;
+        }
         try {
             Map<String, String> data = new LinkedHashMap<>();
             data.put("id", identity.toString());

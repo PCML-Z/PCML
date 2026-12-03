@@ -3,6 +3,7 @@ package com.pmcl.core.mods;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +27,8 @@ public final class ModTagStore {
     private final Path dataFile;
     private final Gson gson = new Gson();
     private final Map<String, List<String>> tagMap = new LinkedHashMap<>();
+    /** 标签文件解析失败后为 false，setTags 不能把空表写回去。 */
+    private boolean writable = true;
 
     public ModTagStore(Path dataFile) {
         this.dataFile = dataFile;
@@ -41,6 +44,10 @@ public final class ModTagStore {
 
     /** 设置指定 jar 文件的标签列表（覆盖） */
     public synchronized void setTags(String jarFile, List<String> tags) {
+        if (!writable) {
+            System.err.println("[ModTagStore] 标签文件无法解析，拒绝覆盖");
+            return;
+        }
         if (jarFile == null || jarFile.isEmpty()) return;
         if (tags == null || tags.isEmpty()) {
             tagMap.remove(jarFile);
@@ -87,11 +94,11 @@ public final class ModTagStore {
     // ===== 持久化 =====
 
     private void load() {
+        if (!Files.exists(dataFile)) return;
         try {
-            if (!Files.exists(dataFile)) return;
             String content = new String(Files.readAllBytes(dataFile), StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(content).getAsJsonObject();
-            tagMap.clear();
+            Map<String, List<String>> next = new LinkedHashMap<>();
             for (Map.Entry<String, com.google.gson.JsonElement> e : root.entrySet()) {
                 String jar = e.getKey();
                 List<String> tags = new ArrayList<>();
@@ -100,14 +107,23 @@ public final class ModTagStore {
                         if (elem.isJsonPrimitive()) tags.add(elem.getAsString());
                     }
                 }
-                if (!tags.isEmpty()) tagMap.put(jar, tags);
+                if (!tags.isEmpty()) next.put(jar, tags);
             }
-        } catch (Throwable ignored) {
-            // 加载失败不阻断启动
+            tagMap.clear();
+            tagMap.putAll(next);
+            writable = true;
+        } catch (Throwable t) {
+            writable = false;
+            FileUtils.copyCorruptSibling(dataFile);
+            System.err.println("[ModTagStore] 标签文件无法解析，已保留原文件: " + t.getMessage());
         }
     }
 
     private synchronized void save() {
+        if (!writable) {
+            System.err.println("[ModTagStore] 标签文件无法解析，拒绝覆盖");
+            return;
+        }
         try {
             Files.createDirectories(dataFile.getParent());
             JsonObject root = new JsonObject();

@@ -91,7 +91,7 @@ public static class ReleaseChooser
             if (same.Count > 0) picked = same;
         }
         if (picked.Count != 1)
-            throw new InvalidOperationException("没有找到这个系统的 Proxima ML 安装包");
+            throw new InvalidOperationException("没有找到这个系统的 PMCL 安装包");
         return picked[0];
     }
 

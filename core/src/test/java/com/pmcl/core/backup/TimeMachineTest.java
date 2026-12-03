@@ -3,6 +3,7 @@ package com.pmcl.core.backup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -241,6 +242,18 @@ class TimeMachineTest {
         assertTrue(machine.entries(snap.id()).stream().anyMatch(e -> e.path().equals("shot.png") && "screenshots".equals(e.scope())));
         assertTrue(machine.entries(snap.id()).stream().anyMatch(e -> e.path().endsWith("face.png") && "skins".equals(e.scope())));
         assertTrue(machine.entries(snap.id()).stream().noneMatch(e -> e.path().contains("accounts.json")));
+    }
+
+    @Test
+    void corruptSettingsAreNotReplaced() throws Exception {
+        Path work = dir.resolve("game");
+        Path settings = work.resolve("timemachine").resolve("settings.json");
+        Files.createDirectories(settings.getParent());
+        String original = "{\"schedule\":";
+        Files.writeString(settings, original);
+        TimeMachine machine = new TimeMachine(work);
+        assertThrows(IOException.class, () -> machine.saveSettings(new TimeMachine.Settings()));
+        assertEquals(original, Files.readString(settings));
     }
 
     private static String blobText(TimeMachine machine, TimeMachine.Snapshot snapshot) throws Exception {

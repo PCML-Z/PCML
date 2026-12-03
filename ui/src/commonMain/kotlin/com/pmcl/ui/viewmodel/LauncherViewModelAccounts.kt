@@ -4,6 +4,7 @@ import com.pmcl.core.auth.Account
 import com.pmcl.core.auth.AccountStore
 import com.pmcl.core.auth.ExternalAuthServerStore
 import com.pmcl.core.i18n.I18n
+import java.io.IOException
 import java.nio.file.Paths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -459,13 +460,23 @@ private fun LauncherViewModel.authServersFile() =
     Paths.get(System.getProperty("user.home"), ".pmcl", "auth-servers.json")
 
 fun LauncherViewModel.listExternalAuthServers(): List<ExternalAuthServerStore.ExternalAuthServer> =
-    core.auth().loadExternalAuthServers(authServersFile())
+    try {
+        core.auth().loadExternalAuthServers(authServersFile())
+    } catch (e: Exception) {
+        _status.value = I18n.t("accounts.auth_servers_unreadable")
+        emptyList()
+    }
 
-/** 探测地址并写入已保存的验证服务器。同地址会更新名称。 */
+/** 探测地址并写入已保存的验证服务器。同地址会更新名称。列表读不出来时不写入。 */
 fun LauncherViewModel.addExternalAuthServer(url: String): ExternalAuthServerStore.ExternalAuthServer {
     val info = core.auth().probeExternalAuthServer(url)
     val file = authServersFile()
-    val next = listExternalAuthServers().filter { it.url != info.apiUrl }.toMutableList()
+    val existing = try {
+        core.auth().loadExternalAuthServers(file)
+    } catch (e: Exception) {
+        throw IOException(I18n.t("accounts.auth_servers_unreadable"))
+    }
+    val next = existing.filter { it.url != info.apiUrl }.toMutableList()
     val server = ExternalAuthServerStore.ExternalAuthServer()
     server.name = info.name
     server.url = info.apiUrl
@@ -476,7 +487,13 @@ fun LauncherViewModel.addExternalAuthServer(url: String): ExternalAuthServerStor
 
 fun LauncherViewModel.removeExternalAuthServer(url: String) {
     val file = authServersFile()
-    val next = listExternalAuthServers().filter { it.url != url }
+    val existing = try {
+        core.auth().loadExternalAuthServers(file)
+    } catch (e: Exception) {
+        _status.value = I18n.t("accounts.auth_servers_unreadable")
+        return
+    }
+    val next = existing.filter { it.url != url }
     core.auth().saveExternalAuthServers(file, next)
 }
 

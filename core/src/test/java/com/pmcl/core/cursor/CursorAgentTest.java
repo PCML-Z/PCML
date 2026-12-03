@@ -54,6 +54,17 @@ class CursorAgentTest {
     }
 
     @Test
+    void corruptCursorConfigIsNotReplaced() throws Exception {
+        Path home = dir.resolve("cursor-home");
+        Files.createDirectories(home);
+        Path file = home.resolve("cursor-agent.json");
+        String original = "{";
+        Files.writeString(file, original);
+        assertThrows(IOException.class, () -> CursorAgentStore.setEnabled(home, true));
+        assertEquals(original, Files.readString(file));
+    }
+
+    @Test
     void cursorConfigKeepsOtherServersAndRefusesASymlink() throws Exception {
         Path mcp = dir.resolve("mcp.json");
         Files.writeString(mcp, """

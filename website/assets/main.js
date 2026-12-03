@@ -245,7 +245,7 @@
     $("[data-play-full]").addEventListener("click", () => {
       const iframe = document.createElement("iframe");
       iframe.src = BILIBILI_PLAYER;
-      iframe.title = "Proxima ML 宣传片";
+      iframe.title = "PMCL 宣传片";
       iframe.allow = "autoplay; fullscreen; picture-in-picture";
       iframe.allowFullscreen = true;
       iframe.setAttribute("scrolling", "no");

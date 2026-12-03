@@ -325,7 +325,7 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
                             McmodListRow(
                                 entry = entry,
                                 opening = mcmodOpeningId == entry.kind + "/" + entry.id,
-                                onClick = {
+                    onClick = {
                                     vm.openMcmodEntry(
                                         entry,
                                         gameVersion.ifBlank { null },
@@ -489,7 +489,7 @@ private fun MarketRowCard(
     val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(12.dp)
     val wash by animateColorAsState(
-        when {
+            when {
             pressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
             hovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
             else -> Color.Transparent
@@ -504,7 +504,7 @@ private fun MarketRowCard(
         label = "marketRowBorder"
     )
     Row(
-        Modifier
+                            Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(glassContainerColor(MaterialTheme.colorScheme.surface))
@@ -601,7 +601,7 @@ private fun McmodLinkDialog(
     onPick: (McmodCatalog.HostLink) -> Unit
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Surface(
+                        Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 0.dp,
@@ -955,7 +955,7 @@ private fun loaderChipLabel(loader: String): String = when (loader.lowercase()) 
 private fun FilterBarLabel(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.labelMedium,
+                         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -1007,7 +1007,7 @@ private fun CompactSearchField(
                 if (value.isEmpty()) {
                     Text(
                         placeholder,
-                        style = MaterialTheme.typography.bodySmall,
+                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1058,7 +1058,7 @@ private fun CompactVersionField(
                         if (value.isEmpty()) {
                             Text(
                                 placeholder,
-                                style = MaterialTheme.typography.bodySmall,
+                             style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1138,7 +1138,7 @@ private fun CompactFilterDropdown(
         ) {
             Text(
                 "$label: $selectedLabel",
-                style = MaterialTheme.typography.bodySmall,
+                             style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -1295,8 +1295,8 @@ private fun MarketIconButton(
                 enabled = enabled,
                 onClick = onClick
             ),
-        contentAlignment = Alignment.Center
-    ) {
+                contentAlignment = Alignment.Center
+            ) {
         Box(Modifier.offset { IntOffset(nudge.roundToInt(), 0) }) {
             content()
         }
@@ -1813,23 +1813,23 @@ private fun ColumnScope.ModDetailView(
                             color = MaterialTheme.colorScheme.outline
                         )
                     } else {
-                        Text(
-                            I18n.t("market.download_to_version"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        OutlinedTextField(
-                            value = targetGameVersion,
-                            onValueChange = { targetGameVersion = it },
-                            label = { Text(I18n.t("market.target_mc_version")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
+                    Text(
+                        I18n.t("market.download_to_version"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        value = targetGameVersion,
+                        onValueChange = { targetGameVersion = it },
+                        label = { Text(I18n.t("market.target_mc_version")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
                             I18n.t("market.download_dir_hint"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
                     }
                 }
             }
@@ -1938,44 +1938,44 @@ private fun ColumnScope.FileListPane(
         onClear = onClearLocalFilter
     )
     Spacer(Modifier.height(8.dp))
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            if (filterCompatible && (filterGameVersion.isNotBlank() || filterLoader.isNotBlank()))
-                I18n.t("market.compatible_files", compatibleFiles.size, files.size)
-            else
-                I18n.t("market.version_files", files.size),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f)
-        )
-        if (filterGameVersion.isNotBlank() || filterLoader.isNotBlank()) {
-            MarketTextButton(onClick = onToggleCompatible) {
-                Text(
-                    if (filterCompatible) I18n.t("market.show_all_versions")
-                    else I18n.t("market.filter_compatible")
-                )
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-
-    when {
-        filesLoading && files.isEmpty() -> {
-            Surface(
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-                color = glassSurfaceVariantColor(),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(I18n.t("common.loading"), color = MaterialTheme.colorScheme.outline)
+                Text(
+                    if (filterCompatible && (filterGameVersion.isNotBlank() || filterLoader.isNotBlank()))
+                        I18n.t("market.compatible_files", compatibleFiles.size, files.size)
+                    else
+                        I18n.t("market.version_files", files.size),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (filterGameVersion.isNotBlank() || filterLoader.isNotBlank()) {
+            MarketTextButton(onClick = onToggleCompatible) {
+                        Text(
+                            if (filterCompatible) I18n.t("market.show_all_versions")
+                            else I18n.t("market.filter_compatible")
+                        )
+                    }
                 }
             }
-        }
+            Spacer(Modifier.height(8.dp))
+
+            when {
+        filesLoading && files.isEmpty() -> {
+                    Surface(
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+                        color = glassSurfaceVariantColor(),
+                        shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(I18n.t("common.loading"), color = MaterialTheme.colorScheme.outline)
+                        }
+                    }
+                }
         !filesError.isNullOrBlank() && files.isEmpty() -> {
             Surface(
         shadowElevation = 0.dp,
@@ -2003,30 +2003,30 @@ private fun ColumnScope.FileListPane(
                 }
             }
         }
-        compatibleFiles.isEmpty() -> {
-            Surface(
+                compatibleFiles.isEmpty() -> {
+                    Surface(
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
-                color = glassSurfaceVariantColor(),
-                shape = RoundedCornerShape(6.dp),
+                        color = glassSurfaceVariantColor(),
+                        shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth()
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(I18n.t("market.no_compatible_files"), color = MaterialTheme.colorScheme.outline)
-                    Spacer(Modifier.height(8.dp))
+                    ) {
+                        Column(
+                            Modifier.fillMaxSize().padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(I18n.t("market.no_compatible_files"), color = MaterialTheme.colorScheme.outline)
+                            Spacer(Modifier.height(8.dp))
                     MarketTextButton(onClick = onShowAll) {
-                        Text(I18n.t("market.show_all_versions"))
+                                Text(I18n.t("market.show_all_versions"))
+                            }
+                        }
                     }
                 }
-            }
-        }
-        else -> {
+                else -> {
             PmclLazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
                 items(displayFiles.size, key = { i ->
@@ -2045,14 +2045,14 @@ private fun ColumnScope.FileListPane(
                         }
                         pendingDownload = PendingModDownload(file, withDeps && !modpack, preferred, rect)
                     }
-                }
-                if (compatibleFiles.size > 15) {
-                    item {
+                        }
+                        if (compatibleFiles.size > 15) {
+                            item {
                         MarketTextButton(onClick = onToggleShowAll) {
-                            Text(
-                                if (showAllFiles) I18n.t("market.collapse_files", compatibleFiles.size)
-                                else I18n.t("market.show_all_files", compatibleFiles.size)
-                            )
+                                    Text(
+                                        if (showAllFiles) I18n.t("market.collapse_files", compatibleFiles.size)
+                                        else I18n.t("market.show_all_files", compatibleFiles.size)
+                                    )
                         }
                     }
                 }
@@ -2272,7 +2272,7 @@ private fun ModDownloadTargetDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
+                    Text(
                                         info.id,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
@@ -2283,10 +2283,10 @@ private fun ModDownloadTargetDialog(
                                         Text(
                                             I18n.t("market.download_target_mc", game),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.outline
-                                        )
-                                    }
-                                }
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
                             }
                         }
                     }
@@ -2300,7 +2300,7 @@ private fun ModDownloadTargetDialog(
                     if (versionInstances.isEmpty()) {
                         Text(
                             I18n.t("market.download_target_instance_empty"),
-                            style = MaterialTheme.typography.bodySmall,
+                     style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.padding(bottom = 6.dp)
                         )
@@ -2371,7 +2371,7 @@ private fun MarketInstanceChoice(
     picked: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
+        Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (picked) MaterialTheme.colorScheme.secondaryContainer
@@ -2389,17 +2389,17 @@ private fun MarketInstanceChoice(
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
-                Text(
+                    Text(
                     subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
+                    )
+                }
             }
         }
     }
-}
 
 private fun instanceBelongsToVersion(
     inst: InstanceInfo,
@@ -2475,11 +2475,11 @@ private fun FileRow(
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(I18n.t("market.modpack_install"))
-                }
-            } else {
+                    }
+                } else {
                 MarketPrimaryButton(onClick = {
                     onRequestDownload(f, false, cardRect)
-                }) { Text(I18n.t("market.download")) }
+            }) { Text(I18n.t("market.download")) }
                 if (showDeps) {
                     Spacer(Modifier.width(8.dp))
                     MarketOutlinedButton(
@@ -2487,13 +2487,13 @@ private fun FileRow(
                         enabled = !installingThisFile
                     ) {
                         if (installingThisFile) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp
-                            )
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp
+                    )
                             Spacer(Modifier.width(6.dp))
-                        }
-                        Text(I18n.t("mods.with_deps"))
+                }
+                Text(I18n.t("mods.with_deps"))
                     }
                 }
             }

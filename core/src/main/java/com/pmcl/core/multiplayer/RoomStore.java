@@ -3,6 +3,7 @@ package com.pmcl.core.multiplayer;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -63,6 +64,8 @@ public final class RoomStore {
 
     private final Path file;
     private final List<Room> rooms = new ArrayList<>();
+    /** 解析失败时为 false。为 false 时拒绝写回，避免空列表覆盖原文件。 */
+    private boolean writable = true;
 
     public RoomStore(Path file) {
         this.file = file;
@@ -90,6 +93,7 @@ public final class RoomStore {
      */
     public synchronized Room remember(String backend, String joinCode, String address,
                                       int maxPlayers, String name) {
+        ensureWritable();
         if ((joinCode == null || joinCode.isBlank()) && (address == null || address.isBlank())) {
             throw new IllegalArgumentException("房间缺少邀请码与地址，无法保存");
         }
@@ -116,6 +120,7 @@ public final class RoomStore {
     }
 
     public synchronized void rename(String id, String name) {
+        ensureWritable();
         Room room = find(id);
         if (room == null || name == null || name.isBlank()) return;
         room.name = name.trim();
@@ -123,7 +128,13 @@ public final class RoomStore {
     }
 
     public synchronized void remove(String id) {
+        ensureWritable();
         if (rooms.removeIf(room -> room.id.equals(id))) save();
+    }
+
+    private void ensureWritable() {
+        if (writable) return;
+        throw new IllegalStateException("房间存档无法解析");
     }
 
     /** 房间唯一键：后端 + 房间身份的摘要，保证重连命中同一条记录。 */
@@ -180,19 +191,23 @@ public final class RoomStore {
             if (!Files.isRegularFile(file)) return;
             List<Room> loaded = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8),
                     new TypeToken<List<Room>>() {}.getType());
-            if (loaded != null) {
-                for (Room room : loaded) {
-                    if (room == null || room.id == null || room.id.isBlank()) continue;
-                    rooms.add(room);
-                }
+            if (loaded == null) throw new IOException("房间存档无法解析");
+            for (Room room : loaded) {
+                if (room == null || room.id == null || room.id.isBlank()) continue;
+                rooms.add(room);
             }
+            writable = true;
         } catch (IOException | RuntimeException e) {
-            // 存档坏了不应挡住联机：按空列表继续，下次保存时覆盖
-            System.err.println("[RoomStore] 读取房间存档失败: " + file + " (" + e + ")");
+            // 不能当成空列表继续。下次加入房间会 save，空列表会盖掉原来的房间。
+            rooms.clear();
+            writable = false;
+            FileUtils.copyCorruptSibling(file);
+            System.err.println("[RoomStore] 房间存档无法解析，已保留原文件: " + file + " (" + e + ")");
         }
     }
 
     private void save() {
+        ensureWritable();
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try {
             Files.createDirectories(file.getParent());

@@ -422,7 +422,10 @@ private fun LauncherViewModel.rememberCurrentRoom() {
             backend, invite, address, preferences.getRedstoneMaxPlayers(),
             roomDisplayName(backend)
         )
-    }.onFailure { System.err.println("[LauncherVM] 保存联机房间失败: ${it.message}") }
+    }.onFailure {
+        System.err.println("[LauncherVM] 保存联机房间失败: ${it.message}")
+        _status.value = I18n.t("mp.rooms.unreadable")
+    }
     refreshRooms()
 }
 
@@ -465,7 +468,12 @@ fun LauncherViewModel.joinSavedRoom(room: com.pmcl.core.multiplayer.RoomStore.Ro
 /** 重命名存档房间 */
 fun LauncherViewModel.renameRoom(id: String, name: String) {
     if (name.isBlank()) return
-    core.roomStore().rename(id, name)
+    try {
+        core.roomStore().rename(id, name)
+    } catch (e: Exception) {
+        _status.value = I18n.t("mp.rooms.unreadable")
+        return
+    }
     refreshRooms()
     _status.value = I18n.t("mp.rooms.renamed")
 }
@@ -473,7 +481,12 @@ fun LauncherViewModel.renameRoom(id: String, name: String) {
 /** 删除存档房间（不影响当前连接） */
 fun LauncherViewModel.removeRoom(id: String) {
     val name = core.roomStore().find(id)?.name ?: ""
-    core.roomStore().remove(id)
+    try {
+        core.roomStore().remove(id)
+    } catch (e: Exception) {
+        _status.value = I18n.t("mp.rooms.unreadable")
+        return
+    }
     refreshRooms()
     _status.value = I18n.t("mp.rooms.deleted", name)
 }

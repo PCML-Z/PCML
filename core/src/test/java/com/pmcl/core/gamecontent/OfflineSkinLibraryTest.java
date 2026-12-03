@@ -88,6 +88,18 @@ class OfflineSkinLibraryTest {
         assertEquals("not-json", Files.readString(config));
     }
 
+    @Test
+    void corruptIndexIsNotReplacedOnImport() throws Exception {
+        Path index = tempDir.resolve("skins").resolve("index.json");
+        Files.createDirectories(index.getParent());
+        String original = "{\"skins\":";
+        Files.writeString(index, original);
+        Path png = writePng(tempDir.resolve("kai.png"), 64, 64);
+        OfflineSkinLibrary library = new OfflineSkinLibrary(tempDir);
+        assertThrows(OfflineSkinLibrary.Failure.class, () -> library.importPng(png, "Kai"));
+        assertEquals(original, Files.readString(index));
+    }
+
     private static Path writePng(Path file, int width, int height) throws Exception {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         ImageIO.write(image, "png", file.toFile());

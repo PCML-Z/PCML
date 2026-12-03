@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.pmcl.core.i18n.I18n;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -75,6 +76,7 @@ public final class CursorAgentStore {
     public static Config setEnabled(Path pmclHome, boolean enabled) throws IOException {
         synchronized (LOCK) {
             Config current = loadUnlocked(pmclHome);
+            if (current.unreadable) throw new IOException("Cursor 连接配置无法解析");
             String token = current.token;
             if (enabled && !validToken(token)) token = newToken();
             Config next = new Config(enabled, normalizePort(current.port), token, false);
@@ -86,6 +88,7 @@ public final class CursorAgentStore {
     public static Config rotateToken(Path pmclHome) throws IOException {
         synchronized (LOCK) {
             Config current = loadUnlocked(pmclHome);
+            if (current.unreadable) throw new IOException("Cursor 连接配置无法解析");
             Config next = new Config(current.enabled, normalizePort(current.port), newToken(), false);
             write(pmclHome, next);
             return next;
@@ -95,6 +98,7 @@ public final class CursorAgentStore {
     public static void savePort(Path pmclHome, int port) throws IOException {
         synchronized (LOCK) {
             Config current = loadUnlocked(pmclHome);
+            if (current.unreadable) throw new IOException("Cursor 连接配置无法解析");
             write(pmclHome, new Config(current.enabled, normalizePort(port), current.token, false));
         }
     }
@@ -177,6 +181,7 @@ public final class CursorAgentStore {
             if (enabled && !validToken(token)) enabled = false;
             return new Config(enabled, port, token, false);
         } catch (RuntimeException | IOException e) {
+            FileUtils.copyCorruptSibling(path);
             return new Config(false, DEFAULT_PORT, "", true);
         }
     }

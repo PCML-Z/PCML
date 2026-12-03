@@ -4,12 +4,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RoomStoreTest {
@@ -81,5 +84,20 @@ class RoomStoreTest {
         List<RoomStore.Room> rooms = store.list();
         assertEquals("A", rooms.get(0).getName(), "最近使用的房间排最前");
         assertEquals(first.getId(), rooms.get(0).getId());
+    }
+
+    @Test
+    void corruptFileIsNotReplacedOnRemember() throws Exception {
+        Path file = tempDir.resolve("mp-rooms.json");
+        String original = "{\"rooms\":[";
+        Files.writeString(file, original);
+        RoomStore store = new RoomStore(file);
+        assertThrows(IllegalStateException.class,
+                () -> store.remember("EASYTIER", "code-a", "", 0, "A"));
+        assertEquals(original, Files.readString(file));
+        assertTrue(store.list().isEmpty());
+        try (Stream<Path> siblings = Files.list(tempDir)) {
+            assertTrue(siblings.anyMatch(path -> path.getFileName().toString().startsWith("mp-rooms.json.corrupt.")));
+        }
     }
 }

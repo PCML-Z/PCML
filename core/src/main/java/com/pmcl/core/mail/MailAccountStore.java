@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import com.pmcl.core.LauncherConfig;
 import com.pmcl.core.auth.TokenEncryptor;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -25,6 +26,9 @@ public final class MailAccountStore {
     private final Path dir;
     private final Path accountsFile;
     private final Path draftsFile;
+    /** 对应文件解析失败后为 false，拒绝把空列表写回去。 */
+    private boolean accountsWritable = true;
+    private boolean draftsWritable = true;
 
     public MailAccountStore(Path dir) {
         this.dir = dir;
@@ -89,6 +93,7 @@ public final class MailAccountStore {
             throw new MailException("friend.mail.err_account", "");
         }
         List<Stored> all = readAccounts();
+        if (!accountsWritable) throw new MailException("friend.mail.err_account", "");
         all.removeIf(stored -> account.id.equals(stored.id));
         Stored stored = Stored.from(account);
         stored.password = encrypted;
@@ -104,10 +109,18 @@ public final class MailAccountStore {
     public synchronized void delete(String id) {
         if (id == null || id.isBlank()) return;
         List<Stored> all = readAccounts();
+        if (!accountsWritable) {
+            System.err.println("[Mail] 账户文件无法解析，拒绝在删除时覆盖");
+            return;
+        }
         all.removeIf(stored -> id.equals(stored.id));
         try {
             write(accountsFile, GSON.toJson(all));
             List<Draft> drafts = readDrafts();
+            if (!draftsWritable) {
+                System.err.println("[Mail] 草稿文件无法解析，拒绝在删除账户时覆盖");
+                return;
+            }
             drafts.removeIf(draft -> id.equals(draft.accountId));
             write(draftsFile, GSON.toJson(drafts));
         } catch (IOException e) {
@@ -128,6 +141,7 @@ public final class MailAccountStore {
                                         String subject, String body) throws MailException {
         if (accountId == null || find(accountId) == null) throw new MailException("friend.mail.err_account", "");
         List<Draft> all = readDrafts();
+        if (!draftsWritable) throw new MailException("friend.mail.err_account", "");
         Draft draft = null;
         if (id != null) {
             for (Draft existing : all) {
@@ -157,6 +171,10 @@ public final class MailAccountStore {
 
     public synchronized void deleteDraft(String id) {
         List<Draft> all = readDrafts();
+        if (!draftsWritable) {
+            System.err.println("[Mail] 草稿文件无法解析，拒绝在删除时覆盖");
+            return;
+        }
         all.removeIf(draft -> draft.id != null && draft.id.equals(id));
         try {
             write(draftsFile, GSON.toJson(all));
@@ -171,8 +189,8 @@ public final class MailAccountStore {
             String json = Files.readString(accountsFile, StandardCharsets.UTF_8);
             Type type = new TypeToken<List<Stored>>() {}.getType();
             List<Stored> stored = GSON.fromJson(json, type);
+            if (stored == null) throw new IOException("邮箱账户文件无法解析");
             List<Stored> out = new ArrayList<>();
-            if (stored == null) return out;
             boolean rewrite = false;
             for (Stored item : stored) {
                 if (item == null || item.address == null) continue;
@@ -192,9 +210,12 @@ public final class MailAccountStore {
                     System.err.println("[Mail] 加密保存邮箱账户失败");
                 }
             }
+            accountsWritable = true;
             return out;
         } catch (Exception e) {
-            System.err.println("[Mail] 读取邮箱账户失败");
+            accountsWritable = false;
+            FileUtils.copyCorruptSibling(accountsFile);
+            System.err.println("[Mail] 邮箱账户文件无法解析，已保留原文件");
             return new ArrayList<>();
         }
     }
@@ -205,9 +226,13 @@ public final class MailAccountStore {
             String json = Files.readString(draftsFile, StandardCharsets.UTF_8);
             Type type = new TypeToken<List<Draft>>() {}.getType();
             List<Draft> drafts = GSON.fromJson(json, type);
-            return drafts == null ? new ArrayList<>() : new ArrayList<>(drafts);
+            if (drafts == null) throw new IOException("草稿文件无法解析");
+            draftsWritable = true;
+            return new ArrayList<>(drafts);
         } catch (Exception e) {
-            System.err.println("[Mail] 读取草稿失败");
+            draftsWritable = false;
+            FileUtils.copyCorruptSibling(draftsFile);
+            System.err.println("[Mail] 草稿文件无法解析，已保留原文件");
             return new ArrayList<>();
         }
     }

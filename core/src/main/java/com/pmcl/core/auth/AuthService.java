@@ -298,7 +298,7 @@ public final class AuthService {
         return yggdrasilFlow.probe(url);
     }
 
-    public List<ExternalAuthServerStore.ExternalAuthServer> loadExternalAuthServers(Path file) {
+    public List<ExternalAuthServerStore.ExternalAuthServer> loadExternalAuthServers(Path file) throws IOException {
         return externalAuthServers.load(file);
     }
 

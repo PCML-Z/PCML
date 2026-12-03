@@ -403,4 +403,22 @@ class KernelManagerTest {
         assertEquals("launch_unsupported", rejected.code());
         assertTrue(elapsedMillis < 5000, "waited " + elapsedMillis + "ms");
     }
+
+    @Test
+    void corruptStateIsNotReplacedWhenEnabled() throws Exception {
+        Path root = tempDir.resolve("corrupt-kernels");
+        Files.createDirectories(root);
+        String original = "{\"enabled\":[";
+        Files.writeString(root.resolve("state.json"), original);
+        Path folder = tempDir.resolve("corrupt-pkg");
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("pmcl-kernel.json"), """
+                {"id":"demo","name":"Demo","version":"1.0.0","runtime":"java","entry":"demo.Kernel","artifact":"demo.jar"}
+                """);
+        Files.write(folder.resolve("demo.jar"), new byte[] {1, 2, 3});
+        KernelManager manager = new KernelManager(root);
+        manager.install(folder);
+        manager.setEnabled("demo", true);
+        assertEquals(original, Files.readString(root.resolve("state.json")));
+    }
 }

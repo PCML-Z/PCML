@@ -50,19 +50,38 @@ fun LauncherViewModel.createConfigFileManager(): ConfigFileManager {
     return ConfigFileManager(getConfigDir())
 }
 
+/**
+ * 在调用线程上取 config 目录。协程里再取会读到已经换掉的内容目标，
+ * 打开的文件会被写进另一个实例。
+ */
+private inline fun LauncherViewModel.configDirOrNull(onError: (Throwable) -> Unit): java.nio.file.Path? {
+    return try {
+        getConfigDir()
+    } catch (e: Throwable) {
+        onError(e)
+        null
+    }
+}
+
 /** 刷新配置文件列表 */
 fun LauncherViewModel.refreshConfigFiles(subDir: String = "") {
     val stamp = contentScanStamp()
+    val dir = configDirOrNull { e ->
+        if (!contentScanCurrent(stamp)) return
+        _configFiles.value = emptyList()
+        _configCurrentDir.value = subDir
+        _status.value = I18n.t("status.config_files_load_failed", e.message ?: I18n.t("common.unknown"))
+    } ?: return
     scope.launch {
         try {
-            val manager = createConfigFileManager()
             val files = withContext(Dispatchers.IO) {
-                manager.listFiles(subDir)
+                ConfigFileManager(dir).listFiles(subDir)
             }
             if (!contentScanCurrent(stamp)) return@launch
             _configFiles.value = files
             _configCurrentDir.value = subDir
         } catch (e: Throwable) {
+            if (!contentScanCurrent(stamp)) return@launch
             _status.value = I18n.t("status.config_files_load_failed", e.message ?: I18n.t("common.unknown"))
         }
     }
@@ -70,11 +89,15 @@ fun LauncherViewModel.refreshConfigFiles(subDir: String = "") {
 
 /** 读取配置文件内容 */
 fun LauncherViewModel.readConfigFile(relativePath: String) {
+    val dir = configDirOrNull { e ->
+        _status.value = I18n.t("status.config_file_read_failed", e.message ?: I18n.t("common.unknown"))
+        _configFileContent.value = null
+        _currentConfigPath.value = null
+    } ?: return
     scope.launch {
         try {
-            val manager = createConfigFileManager()
             val content = withContext(Dispatchers.IO) {
-                manager.readFile(relativePath)
+                ConfigFileManager(dir).readFile(relativePath)
             }
             _configFileContent.value = content
             _currentConfigPath.value = relativePath
@@ -90,11 +113,13 @@ fun LauncherViewModel.readConfigFile(relativePath: String) {
 /** 保存配置文件内容 */
 fun LauncherViewModel.saveConfigFile(content: String) {
     val path = _currentConfigPath.value ?: return
+    val dir = configDirOrNull { e ->
+        _status.value = I18n.t("status.config_file_save_failed", e.message ?: I18n.t("common.unknown"))
+    } ?: return
     scope.launch {
         try {
-            val manager = createConfigFileManager()
             withContext(Dispatchers.IO) {
-                manager.writeFile(path, content)
+                ConfigFileManager(dir).writeFile(path, content)
             }
             _configFileDirty.value = false
             _status.value = I18n.t("status.config_file_saved", path)
@@ -106,11 +131,14 @@ fun LauncherViewModel.saveConfigFile(content: String) {
 
 /** 删除配置文件 */
 fun LauncherViewModel.deleteConfigFile(relativePath: String) {
+    val dir = configDirOrNull { e ->
+        _status.value = I18n.t("status.delete_failed", e.message ?: I18n.t("common.unknown"))
+    } ?: return
+    val listDir = _configCurrentDir.value
     scope.launch {
         try {
-            val manager = createConfigFileManager()
             withContext(Dispatchers.IO) {
-                manager.deleteFile(relativePath)
+                ConfigFileManager(dir).deleteFile(relativePath)
             }
             if (_currentConfigPath.value == relativePath) {
                 _configFileContent.value = null
@@ -118,7 +146,7 @@ fun LauncherViewModel.deleteConfigFile(relativePath: String) {
                 _configFileDirty.value = false
             }
             _status.value = I18n.t("status.config_file_deleted", relativePath)
-            refreshConfigFiles(_configCurrentDir.value)
+            refreshConfigFiles(listDir)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.delete_failed", e.message ?: I18n.t("common.unknown"))
         }
@@ -127,16 +155,18 @@ fun LauncherViewModel.deleteConfigFile(relativePath: String) {
 
 /** 创建新配置文件 */
 fun LauncherViewModel.createConfigFile(fileName: String) {
+    val dir = configDirOrNull { e ->
+        _status.value = I18n.t("status.config_file_create_failed", e.message ?: I18n.t("common.unknown"))
+    } ?: return
+    val listDir = _configCurrentDir.value
+    val relativePath = if (listDir.isEmpty()) fileName else "$listDir/$fileName"
     scope.launch {
         try {
-            val manager = createConfigFileManager()
-            val dir = _configCurrentDir.value
-            val relativePath = if (dir.isEmpty()) fileName else "$dir/$fileName"
             withContext(Dispatchers.IO) {
-                manager.createFile(relativePath)
+                ConfigFileManager(dir).createFile(relativePath)
             }
             _status.value = I18n.t("status.config_file_created", fileName)
-            refreshConfigFiles(dir)
+            refreshConfigFiles(listDir)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.config_file_create_failed", e.message ?: I18n.t("common.unknown"))
         }

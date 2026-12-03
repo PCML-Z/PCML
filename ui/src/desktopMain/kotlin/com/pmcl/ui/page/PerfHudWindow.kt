@@ -60,7 +60,7 @@ fun PerfHudWindow(
     Window(
         onCloseRequest = onClose,
         icon = com.pmcl.ui.navigation.pmclWindowIcon(),
-        title = "Proxima ML Performance HUD",
+        title = "PMCL Performance HUD",
         state = state,
         undecorated = true,
         transparent = true,

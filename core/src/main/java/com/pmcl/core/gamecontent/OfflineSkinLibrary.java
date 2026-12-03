@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -79,8 +80,8 @@ public final class OfflineSkinLibrary {
             stored.model = "classic";
             stored.addedAt = System.currentTimeMillis();
             Path dest = filesDir.resolve(stored.id + ".png");
-            Files.copy(source, dest, StandardCopyOption.REPLACE_EXISTING);
             List<Skin> skins = new ArrayList<>(load());
+            Files.copy(source, dest, StandardCopyOption.REPLACE_EXISTING);
             Skin created = toSkin(stored);
             skins.add(created);
             save(skins);
@@ -217,8 +218,11 @@ public final class OfflineSkinLibrary {
         if (!Files.isRegularFile(indexFile)) return new ArrayList<>();
         try (Reader reader = Files.newBufferedReader(indexFile, StandardCharsets.UTF_8)) {
             Index parsed = GSON.fromJson(reader, Index.class);
+            if (parsed == null || parsed.skins == null) {
+                FileUtils.copyCorruptSibling(indexFile);
+                throw new Failure(Failure.Code.CONFIG_UNREADABLE, "");
+            }
             List<Skin> clean = new ArrayList<>();
-            if (parsed == null || parsed.skins == null) return clean;
             for (Stored stored : parsed.skins) {
                 if (stored == null || stored.id == null || !ID.matcher(stored.id).matches()) continue;
                 String name = stored.name == null || stored.name.isBlank() ? "skin" : cleanName(stored.name);

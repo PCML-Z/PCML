@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import com.pmcl.core.LauncherCore;
+import com.pmcl.core.util.FileUtils;
 import com.pmcl.plugin.ComposableContent;
 import com.pmcl.plugin.CommandHandler;
 import com.pmcl.plugin.EventListener;
@@ -180,6 +181,8 @@ public final class PluginManager {
     private Map<String, Boolean> enabledState = new HashMap<>();
     // Plugin configs (persisted per-plugin)
     private Map<String, Map<String, String>> pluginConfigs = new HashMap<>();
+    /** 状态文件解析失败后为 false，enable/disable 不能把空状态写回去。 */
+    private boolean stateWritable = true;
 
     // M24 修复：异步事件派发线程池。慢 listener 不再阻塞调用方（loadPlugin/enablePlugin 等）。
     // 使用守护线程，JVM 退出时自动终止；事件通知是 best-effort，无需等待。
@@ -291,32 +294,39 @@ public final class PluginManager {
 
     @SuppressWarnings("unchecked")
     private synchronized void loadState() {
-        // M26 修复：先清理旧状态，确保 loadState 二次调用行为一致。
-        // 否则若 JSON 缺少某字段或解析失败，会残留前一次的数据，导致状态不一致。
-        // 使用 clear()+putAll() 而非 reassign，避免外部持有旧引用导致 stale read。
-        enabledState.clear();
-        pluginConfigs.clear();
+        // 解析成功后才替换内存。解析失败时保留原文件，并拒绝随后的 saveState。
+        if (!Files.exists(stateFile)) return;
         try {
-            if (Files.exists(stateFile)) {
-                String json = Files.readString(stateFile, java.nio.charset.StandardCharsets.UTF_8);
-                Map<String, Object> state = gson.fromJson(json, Map.class);
-                if (state != null) {
-                    Object enabled = state.get("enabled");
-                    if (enabled instanceof Map) {
-                        enabledState.putAll((Map<String, Boolean>) enabled);
-                    }
-                    Object configs = state.get("configs");
-                    if (configs instanceof Map) {
-                        pluginConfigs.putAll((Map<String, Map<String, String>>) configs);
-                    }
-                }
+            String json = Files.readString(stateFile, java.nio.charset.StandardCharsets.UTF_8);
+            Map<String, Object> state = gson.fromJson(json, Map.class);
+            if (state == null) throw new IOException("插件状态无法解析");
+            Map<String, Boolean> enabledNext = new HashMap<>();
+            Map<String, Map<String, String>> configsNext = new HashMap<>();
+            Object enabled = state.get("enabled");
+            if (enabled instanceof Map) {
+                enabledNext.putAll((Map<String, Boolean>) enabled);
             }
+            Object configs = state.get("configs");
+            if (configs instanceof Map) {
+                configsNext.putAll((Map<String, Map<String, String>>) configs);
+            }
+            enabledState.clear();
+            pluginConfigs.clear();
+            enabledState.putAll(enabledNext);
+            pluginConfigs.putAll(configsNext);
+            stateWritable = true;
         } catch (Exception e) {
-            System.err.println("[PluginManager] Failed to load state: " + e.getMessage());
+            stateWritable = false;
+            FileUtils.copyCorruptSibling(stateFile);
+            System.err.println("[PluginManager] 插件状态无法解析，已保留原文件: " + e.getMessage());
         }
     }
 
     private synchronized void saveState() {
+        if (!stateWritable) {
+            System.err.println("[PluginManager] 插件状态无法解析，拒绝覆盖");
+            return;
+        }
         try {
             Map<String, Object> state = new HashMap<>();
             state.put("enabled", enabledState);
@@ -2567,7 +2577,7 @@ public final class PluginManager {
             if (RESERVED_COMMAND_NAMES.contains(name.toLowerCase())) {
                 throw new IllegalArgumentException(
                         "Command name '" + name + "' in plugin '" + pluginId + "' is reserved " +
-                        "and cannot be used (clashes with a built-in Proxima ML command)");
+                        "and cannot be used (clashes with a built-in PMCL command)");
             }
             if (description == null || description.isBlank()) {
                 throw new IllegalArgumentException(

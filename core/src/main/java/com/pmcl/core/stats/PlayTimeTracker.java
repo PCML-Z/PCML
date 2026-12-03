@@ -176,6 +176,8 @@ public final class PlayTimeTracker {
     }
 
     private final Path dataFile;
+    /** 文件解析失败后为 false。recordStart 不能用一条新会话覆盖原来的记录。 */
+    private boolean persistSessions = true;
     private final Gson gson = new Gson();
     private final List<Session> sessions = Collections.synchronizedList(new ArrayList<>());
 
@@ -655,8 +657,9 @@ public final class PlayTimeTracker {
                 }
             }
         } catch (Throwable t) {
-            // 加载失败不阻断启动，但必须可观测
-            System.err.println("[PlayTimeTracker] 加载 playtime 数据失败: " + t.getMessage());
+            // 加载失败不阻断启动。随后的 save 必须停住，否则崩溃恢复会把原文件写成只剩新会话。
+            persistSessions = false;
+            System.err.println("[PlayTimeTracker] 加载 playtime 数据失败，已保留原文件: " + t.getMessage());
             try {
                 if (Files.exists(dataFile)) {
                     Path bak = dataFile.resolveSibling(dataFile.getFileName() + ".corrupt."
@@ -673,6 +676,10 @@ public final class PlayTimeTracker {
     }
 
     private synchronized void save() {
+        if (!persistSessions) {
+            System.err.println("[PlayTimeTracker] playtime 数据无法解析，拒绝覆盖");
+            return;
+        }
         try {
             Files.createDirectories(dataFile.getParent());
             JsonObject root = new JsonObject();

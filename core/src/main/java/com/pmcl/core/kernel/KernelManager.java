@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.pmcl.plugin.kernel.KernelHost;
+import com.pmcl.core.util.FileUtils;
 import com.pmcl.plugin.kernel.LauncherKernel;
 
 import java.io.IOException;
@@ -51,6 +52,8 @@ public final class KernelManager {
     private final Path root;
     private final Path stateFile;
     private final Set<String> enabled = new HashSet<>();
+    /** 状态文件解析失败后为 false，启用或删除不能把空状态写回去。 */
+    private boolean stateWritable = true;
     private final Map<String, Running> running = new LinkedHashMap<>();
     private final Map<String, Health> health = new LinkedHashMap<>();
 
@@ -776,21 +779,30 @@ public final class KernelManager {
     }
 
     private void loadState() {
-        enabled.clear();
         if (!Files.isRegularFile(stateFile)) return;
         try {
             JsonObject obj = JsonParser.parseString(Files.readString(stateFile, StandardCharsets.UTF_8)).getAsJsonObject();
+            Set<String> next = new HashSet<>();
             if (obj.has("enabled") && obj.get("enabled").isJsonArray()) {
                 obj.getAsJsonArray("enabled").forEach(item -> {
-                    if (item.isJsonPrimitive()) enabled.add(item.getAsString());
+                    if (item.isJsonPrimitive()) next.add(item.getAsString());
                 });
             }
+            enabled.clear();
+            enabled.addAll(next);
+            stateWritable = true;
         } catch (RuntimeException | IOException e) {
-            System.err.println("[Kernel] 读取启用状态失败: " + e.getMessage());
+            stateWritable = false;
+            FileUtils.copyCorruptSibling(stateFile);
+            System.err.println("[Kernel] 启用状态无法解析，已保留原文件: " + e.getMessage());
         }
     }
 
     private void saveState() {
+        if (!stateWritable) {
+            System.err.println("[Kernel] 启用状态无法解析，拒绝覆盖");
+            return;
+        }
         try {
             Files.createDirectories(root);
             JsonObject obj = new JsonObject();

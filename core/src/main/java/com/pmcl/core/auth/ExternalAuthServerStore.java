@@ -3,6 +3,7 @@ package com.pmcl.core.auth;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
+import com.pmcl.core.util.FileUtils;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -23,14 +24,14 @@ public final class ExternalAuthServerStore {
     private static final int MAX_SERVERS = 20;
     private final Object lock = new Object();
 
-    public List<ExternalAuthServer> load(Path file) {
+    public List<ExternalAuthServer> load(Path file) throws IOException {
         synchronized (lock) {
             if (file == null || !Files.exists(file)) return new ArrayList<>();
             try {
                 String json = Files.readString(file, StandardCharsets.UTF_8);
                 Type type = new TypeToken<List<ExternalAuthServer>>() {}.getType();
                 List<ExternalAuthServer> list = GSON.fromJson(json, type);
-                if (list == null) return new ArrayList<>();
+                if (list == null) throw new IOException("验证服务器列表无法解析");
                 List<ExternalAuthServer> clean = new ArrayList<>();
                 for (ExternalAuthServer server : list) {
                     if (server == null || server.url == null || server.url.isBlank()) continue;
@@ -39,9 +40,14 @@ public final class ExternalAuthServerStore {
                     if (clean.size() >= MAX_SERVERS) break;
                 }
                 return clean;
-            } catch (Exception e) {
-                System.err.println("[ExternalAuthServer] 读取失败: " + e.getMessage());
-                return new ArrayList<>();
+            } catch (IOException e) {
+                FileUtils.copyCorruptSibling(file);
+                System.err.println("[ExternalAuthServer] 列表无法解析，已保留原文件: " + e.getMessage());
+                throw e;
+            } catch (RuntimeException e) {
+                FileUtils.copyCorruptSibling(file);
+                System.err.println("[ExternalAuthServer] 列表无法解析，已保留原文件: " + e.getMessage());
+                throw new IOException("验证服务器列表无法解析", e);
             }
         }
     }
