@@ -56,6 +56,8 @@ public final class KernelManager {
     private boolean stateWritable = true;
     private final Map<String, Running> running = new LinkedHashMap<>();
     private final Map<String, Health> health = new LinkedHashMap<>();
+    /** 只串行化进程探测，不挡住列表、停用和另一次启动。 */
+    private final Object bootLock = new Object();
 
     public KernelManager(Path root) {
         this.root = root;
@@ -69,6 +71,8 @@ public final class KernelManager {
         try (var stream = Files.list(root)) {
             List<Path> dirs = stream.filter(Files::isDirectory).sorted().toList();
             for (Path dir : dirs) {
+                String dirname = dir.getFileName().toString();
+                if (dirname.startsWith(".")) continue;
                 Path manifestFile = dir.resolve(KernelManifest.FILE_NAME);
                 if (!Files.isRegularFile(manifestFile)) continue;
                 try {
@@ -88,35 +92,51 @@ public final class KernelManager {
         return out;
     }
 
-    public synchronized Installed install(Path source) throws KernelException, IOException {
+    public Installed install(Path source) throws KernelException, IOException {
         if (source == null || !Files.exists(source)) throw new KernelException("invalid_package");
         Files.createDirectories(root);
         Path absolute = source.toAbsolutePath().normalize();
-        Installed installed;
+        Staged staged;
         if (Files.isDirectory(absolute)) {
-            installed = installDirectory(absolute);
+            staged = stageDirectory(absolute);
         } else {
             String name = absolute.getFileName().toString().toLowerCase(Locale.ROOT);
-            if (name.endsWith(".jar")) installed = installJar(absolute);
-            else if (name.endsWith(".zip")) installed = installZip(absolute);
+            if (name.endsWith(".jar")) staged = stageJar(absolute);
+            else if (name.endsWith(".zip")) staged = stageZip(absolute);
             else throw new KernelException("invalid_package");
         }
-        return installed;
+        try {
+            synchronized (this) {
+                swapInstall(kernelDir(staged.manifest.getId()), staged.directory, staged.manifest.getId());
+                staged.directory = null;
+            }
+        } finally {
+            if (staged.directory != null) deleteTree(staged.directory);
+        }
+        if (staged.start) activate(staged.manifest);
+        synchronized (this) {
+            return find(staged.manifest.getId());
+        }
     }
 
-    public synchronized Installed setEnabled(String id, boolean on) throws KernelException {
-        KernelManifest manifest = require(id);
-        if (on) {
+    public Installed setEnabled(String id, boolean on) throws KernelException {
+        KernelManifest manifest;
+        synchronized (this) {
+            manifest = require(id);
+            if (!on) {
+                enabled.remove(manifest.getId());
+                saveState();
+                stopLocked(manifest.getId());
+                health.put(manifest.getId(), new Health(HEALTH_DISABLED, ""));
+                return find(manifest.getId());
+            }
             enabled.add(manifest.getId());
             saveState();
-            activate(manifest);
-        } else {
-            enabled.remove(manifest.getId());
-            saveState();
-            stopLocked(manifest.getId());
-            health.put(manifest.getId(), new Health(HEALTH_DISABLED, ""));
         }
-        return find(manifest.getId());
+        activate(manifest);
+        synchronized (this) {
+            return find(manifest.getId());
+        }
     }
 
     public synchronized void remove(String id) throws KernelException, IOException {
@@ -128,15 +148,21 @@ public final class KernelManager {
         deleteTree(kernelDir(manifest.getId()));
     }
 
-    /** 启动已启用的内核。单个失败不影响其余内核。 */
-    public synchronized void activateEnabled() {
-        for (Installed installed : list()) {
-            if (!installed.isEnabled()) continue;
+    /** 启动已启用的内核。单个失败不影响其余内核。探测进程时不占着管理器锁。 */
+    public void activateEnabled() {
+        List<KernelManifest> pending = new ArrayList<>();
+        synchronized (this) {
+            for (Installed installed : list()) {
+                if (installed.isEnabled()) pending.add(installed.getManifest());
+            }
+        }
+        for (KernelManifest manifest : pending) {
             try {
-                activate(installed.getManifest());
+                activate(manifest);
             } catch (RuntimeException e) {
-                health.put(installed.getManifest().getId(),
-                        new Health(HEALTH_FAILED, shortText(e.getMessage())));
+                synchronized (this) {
+                    health.put(manifest.getId(), new Health(HEALTH_FAILED, shortText(e.getMessage())));
+                }
             }
         }
     }
@@ -156,13 +182,16 @@ public final class KernelManager {
      * @param appendLog 非空时内核标准输出追加到这个文件
      * @param discardOutput 为真时丢弃内核标准输出
      */
-    public synchronized Process launchGame(String id, List<String> command, Path directory,
-                                           Map<String, String> env, Path appendLog,
-                                           boolean discardOutput) throws KernelException, IOException {
-        if (command == null || command.isEmpty() || command.get(0) == null || command.get(0).isBlank()) {
-            throw new KernelException("launch_failed", "empty command");
+    public Process launchGame(String id, List<String> command, Path directory,
+                              Map<String, String> env, Path appendLog,
+                              boolean discardOutput) throws KernelException, IOException {
+        KernelManifest manifest;
+        synchronized (this) {
+            if (command == null || command.isEmpty() || command.get(0) == null || command.get(0).isBlank()) {
+                throw new KernelException("launch_failed", "empty command");
+            }
+            manifest = require(id);
         }
-        KernelManifest manifest = require(id);
         Path work = directory == null ? kernelDir(manifest.getId()) : directory;
         return switch (manifest.getRuntime()) {
             case "java" -> launchJavaGame(manifest, command, work, env, appendLog, discardOutput);
@@ -180,28 +209,31 @@ public final class KernelManager {
         return List.of(artifact.toAbsolutePath().normalize().toString());
     }
 
-    private Installed installDirectory(Path source) throws KernelException, IOException {
-        Files.createDirectories(root);
+    private Staged stageDirectory(Path source) throws KernelException, IOException {
         KernelManifest manifest = KernelManifest.read(source.resolve(KernelManifest.FILE_NAME));
         if (manifest.getArtifact().isEmpty()) throw new KernelException("missing_artifact");
         if (!Files.isRegularFile(resolveInside(source, manifest.getArtifact()))) {
             throw new KernelException("missing_artifact");
         }
         Path dest = kernelDir(manifest.getId());
-        if (dest.normalize().startsWith(source) || source.startsWith(dest.normalize())) {
+        Path sourceNormal = source.normalize();
+        Path destNormal = dest.normalize();
+        if (destNormal.startsWith(sourceNormal) || sourceNormal.startsWith(destNormal)) {
             throw new KernelException("invalid_package");
         }
-        Path keptData = backupData(dest);
-        deleteTree(dest);
-        copyRegularFiles(source, dest);
-        restoreData(dest, keptData);
-        ensureArtifact(dest, manifest);
-        markExecutable(dest, manifest);
-        if (enabled.contains(manifest.getId())) activate(manifest);
-        return snapshot(manifest);
+        Path staging = Files.createTempDirectory(root, ".pmcl-stage-");
+        try {
+            copyRegularFiles(source, staging);
+            ensureArtifact(staging, manifest);
+            markExecutable(staging, manifest);
+            return new Staged(manifest, staging, enabledContains(manifest.getId()));
+        } catch (IOException | KernelException | RuntimeException e) {
+            deleteTree(staging);
+            throw e;
+        }
     }
 
-    private Installed installJar(Path jar) throws KernelException, IOException {
+    private Staged stageJar(Path jar) throws KernelException, IOException {
         String json;
         try (JarFile file = new JarFile(jar.toFile())) {
             JarEntry entry = file.getJarEntry(KernelManifest.FILE_NAME);
@@ -211,19 +243,19 @@ public final class KernelManager {
         }
         KernelManifest manifest = KernelManifest.parse(json);
         manifest.bindJarName(jar.getFileName().toString());
-        Path dest = kernelDir(manifest.getId());
-        Path keptData = backupData(dest);
-        deleteTree(dest);
-        Files.createDirectories(dest);
-        Files.copy(jar, dest.resolve(manifest.getArtifact()), StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(dest.resolve(KernelManifest.FILE_NAME), manifest.toJson(), StandardCharsets.UTF_8);
-        restoreData(dest, keptData);
-        if (enabled.contains(manifest.getId())) activate(manifest);
-        return snapshot(manifest);
+        Path staging = Files.createTempDirectory(root, ".pmcl-stage-");
+        try {
+            Files.copy(jar, staging.resolve(manifest.getArtifact()), StandardCopyOption.REPLACE_EXISTING);
+            Files.writeString(staging.resolve(KernelManifest.FILE_NAME), manifest.toJson(), StandardCharsets.UTF_8);
+            return new Staged(manifest, staging, enabledContains(manifest.getId()));
+        } catch (IOException | RuntimeException e) {
+            deleteTree(staging);
+            throw e;
+        }
     }
 
-    private Installed installZip(Path zip) throws KernelException, IOException {
-        Path temp = Files.createTempDirectory(root, "import-");
+    private Staged stageZip(Path zip) throws KernelException, IOException {
+        Path temp = Files.createTempDirectory("pmcl-kernel-import-");
         try {
             KernelManifest manifest = readZipManifest(zip);
             if (manifest.getArtifact().isEmpty()) throw new KernelException("missing_artifact");
@@ -231,28 +263,108 @@ public final class KernelManager {
             if (!Files.isRegularFile(temp.resolve(KernelManifest.FILE_NAME))) {
                 Files.writeString(temp.resolve(KernelManifest.FILE_NAME), manifest.toJson(), StandardCharsets.UTF_8);
             }
-            return installDirectory(temp);
+            return stageDirectory(temp);
         } finally {
             deleteTree(temp);
         }
     }
 
-    private void activate(KernelManifest manifest) {
-        stopLocked(manifest.getId());
+    /** 新目录已经复制完成才换上。换失败时把旧目录移回去，data 不会丢。 */
+    private void swapInstall(Path dest, Path staging, String id) throws IOException {
+        stopLocked(id);
+        Path retired = null;
+        if (Files.exists(dest)) {
+            retired = root.resolve(".pmcl-retired-" + id + "-" + System.nanoTime());
+            Files.move(dest, retired);
+        }
         try {
-            switch (manifest.getRuntime()) {
-                case "java" -> startJava(manifest);
-                case "csharp", "rust" -> startProcess(manifest);
-                default -> throw new KernelException("invalid_runtime");
+            Files.move(staging, dest);
+            if (retired != null) {
+                Path oldData = retired.resolve("data");
+                if (Files.isDirectory(oldData)) copyQuiet(oldData, dest.resolve("data"));
+                deleteTree(retired);
+                retired = null;
             }
-            health.put(manifest.getId(), new Health(HEALTH_READY, ""));
-        } catch (KernelException e) {
-            String code = HEALTH_MISSING_RUNTIME.equals(e.code()) ? HEALTH_MISSING_RUNTIME : HEALTH_FAILED;
-            health.put(manifest.getId(), new Health(code, e.detail().isEmpty() ? e.code() : e.detail()));
+        } catch (IOException | RuntimeException e) {
+            if (Files.exists(dest)) {
+                try {
+                    deleteTree(dest);
+                } catch (IOException ignored) {
+                }
+            }
+            if (retired != null && !Files.exists(dest)) {
+                try {
+                    Files.move(retired, dest);
+                } catch (IOException ignored) {
+                }
+            }
+            if (e instanceof IOException io) throw io;
+            throw new IOException(e.getMessage() == null ? "kernel replace failed" : e.getMessage(), e);
         }
     }
 
-    private void startJava(KernelManifest manifest) throws KernelException {
+    private boolean enabledContains(String id) {
+        synchronized (this) {
+            return enabled.contains(id);
+        }
+    }
+
+    private void activate(KernelManifest manifest) {
+        synchronized (this) {
+            stopLocked(manifest.getId());
+        }
+        Running started = null;
+        KernelException failure = null;
+        synchronized (bootLock) {
+            try {
+                started = boot(manifest);
+            } catch (KernelException e) {
+                failure = e;
+            }
+        }
+        synchronized (this) {
+            if (!enabled.contains(manifest.getId()) || failure != null || started == null) {
+                discard(started);
+                if (enabled.contains(manifest.getId())) {
+                    String code = failure != null && HEALTH_MISSING_RUNTIME.equals(failure.code())
+                            ? HEALTH_MISSING_RUNTIME : HEALTH_FAILED;
+                    String detail = failure == null ? "" : (failure.detail().isEmpty() ? failure.code() : failure.detail());
+                    health.put(manifest.getId(), new Health(code, detail));
+                } else {
+                    health.put(manifest.getId(), new Health(HEALTH_DISABLED, ""));
+                }
+                return;
+            }
+            running.put(manifest.getId(), started);
+            health.put(manifest.getId(), new Health(HEALTH_READY, ""));
+        }
+    }
+
+    private Running boot(KernelManifest manifest) throws KernelException {
+        return switch (manifest.getRuntime()) {
+            case "java" -> startJava(manifest);
+            case "csharp", "rust" -> startProcess(manifest);
+            default -> throw new KernelException("invalid_runtime");
+        };
+    }
+
+    private void discard(Running started) {
+        if (started == null) return;
+        try {
+            if (started.kernel != null) started.kernel.stop();
+        } catch (RuntimeException e) {
+            System.err.println("[Kernel] 丢弃未发布的内核失败: " + e.getMessage());
+        }
+        if (started.process != null) started.process.destroyForcibly();
+        if (started.loader != null) {
+            try {
+                started.loader.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private Running startJava(KernelManifest manifest) throws KernelException {
         Path dir = kernelDir(manifest.getId());
         Path artifact = resolveInside(dir, manifest.getArtifact());
         if (!Files.isRegularFile(artifact)) throw new KernelException("missing_artifact");
@@ -277,8 +389,9 @@ public final class KernelManager {
                 Path data = dir.resolve("data");
                 Files.createDirectories(data);
                 kernel.start(new DefaultHost(manifest.getId(), data));
-                running.put(manifest.getId(), Running.java(kernel, loader));
+                Running started = Running.java(kernel, loader);
                 loader = null;
+                return started;
             } catch (KernelException e) {
                 throw e;
             } catch (ClassNotFoundException e) {
@@ -297,7 +410,7 @@ public final class KernelManager {
         }
     }
 
-    private void startProcess(KernelManifest manifest) throws KernelException {
+    private Running startProcess(KernelManifest manifest) throws KernelException {
         Path dir = kernelDir(manifest.getId());
         Path artifact = resolveInside(dir, manifest.getArtifact());
         if (!Files.isRegularFile(artifact)) throw new KernelException("missing_artifact");
@@ -317,8 +430,9 @@ public final class KernelManager {
             if (!helloOk(line)) {
                 throw new KernelException("probe_failed", shortText(line));
             }
-            running.put(manifest.getId(), Running.process(process));
+            Running started = Running.process(process);
             process = null;
+            return started;
         } catch (KernelException e) {
             throw e;
         } catch (IOException e) {
@@ -336,9 +450,13 @@ public final class KernelManager {
     private Process launchJavaGame(KernelManifest manifest, List<String> command, Path directory,
                                    Map<String, String> env, Path appendLog,
                                    boolean discardOutput) throws KernelException {
-        Running current = running.get(manifest.getId());
-        if (current != null && current.kernel != null) {
-            return invokeLaunch(current.kernel, manifest, command, directory, env, appendLog, discardOutput);
+        LauncherKernel live;
+        synchronized (this) {
+            Running current = running.get(manifest.getId());
+            live = current == null ? null : current.kernel;
+        }
+        if (live != null) {
+            return invokeLaunch(live, manifest, command, directory, env, appendLog, discardOutput);
         }
         Path dir = kernelDir(manifest.getId());
         Path artifact = resolveInside(dir, manifest.getArtifact());
@@ -747,23 +865,6 @@ public final class KernelManager {
         }
     }
 
-    private Path backupData(Path dest) throws IOException {
-        Path data = dest.resolve("data");
-        if (!Files.isDirectory(data)) return null;
-        Path backup = Files.createTempDirectory("pmcl-kernel-data-");
-        copyQuiet(data, backup);
-        return backup;
-    }
-
-    private void restoreData(Path dest, Path backup) throws IOException {
-        if (backup == null) return;
-        try {
-            copyQuiet(backup, dest.resolve("data"));
-        } finally {
-            deleteTree(backup);
-        }
-    }
-
     private static void copyQuiet(Path source, Path dest) throws IOException {
         try (var walk = Files.walk(source)) {
             for (Path path : walk.toList()) {
@@ -837,6 +938,18 @@ public final class KernelManager {
         if (value == null) return "";
         String cleaned = value.replaceAll("[\\p{Cntrl}&&[^\n]]", " ").strip();
         return cleaned.length() > 180 ? cleaned.substring(0, 180) : cleaned;
+    }
+
+    private static final class Staged {
+        final KernelManifest manifest;
+        Path directory;
+        final boolean start;
+
+        Staged(KernelManifest manifest, Path directory, boolean start) {
+            this.manifest = manifest;
+            this.directory = directory;
+            this.start = start;
+        }
     }
 
     private static final class Health {

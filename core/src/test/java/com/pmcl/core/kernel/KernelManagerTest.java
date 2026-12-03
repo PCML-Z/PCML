@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -420,5 +421,82 @@ class KernelManagerTest {
         manager.install(folder);
         manager.setEnabled("demo", true);
         assertEquals(original, Files.readString(root.resolve("state.json")));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void reinstallKeepsDataAndAFailedCopyLeavesTheOldKernel() throws Exception {
+        Path root = tempDir.resolve("swap-kernels");
+        KernelManager manager = new KernelManager(root);
+        manager.install(rustPackage(tempDir.resolve("v1"), "demo", "1.0.0"));
+        Path data = root.resolve("demo").resolve("data");
+        Files.createDirectories(data);
+        Files.writeString(data.resolve("keep.txt"), "safe");
+
+        Path broken = tempDir.resolve("v2");
+        Files.createDirectories(broken);
+        Files.writeString(broken.resolve("pmcl-kernel.json"), """
+                {"id":"demo","name":"Demo","version":"2.0.0","runtime":"rust","artifact":"run.sh"}
+                """);
+        Files.writeString(broken.resolve("run.sh"), "#!/bin/sh\nexit 0\n");
+        executable(broken.resolve("run.sh"));
+        Path secret = broken.resolve("secret.bin");
+        Files.write(secret, new byte[] {1});
+        Files.setPosixFilePermissions(secret, EnumSet.noneOf(PosixFilePermission.class));
+        assertThrows(IOException.class, () -> manager.install(broken));
+        assertEquals("1.0.0", manager.list().get(0).getManifest().getVersion());
+        assertEquals("safe", Files.readString(data.resolve("keep.txt")));
+
+        Files.delete(secret);
+        manager.install(rustPackage(tempDir.resolve("v3"), "demo", "3.0.0"));
+        assertEquals("3.0.0", manager.list().get(0).getManifest().getVersion());
+        assertEquals("safe", Files.readString(data.resolve("keep.txt")));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void listingStaysResponsiveWhileAKernelIsStillAnswering() throws Exception {
+        Path folder = tempDir.resolve("slow-src");
+        Files.createDirectories(folder);
+        Path script = folder.resolve("slow.sh");
+        Files.writeString(script, "#!/bin/sh\nsleep 2\necho '{\"ok\":true}' >&2\ncat >/dev/null\n");
+        executable(script);
+        Files.writeString(folder.resolve("pmcl-kernel.json"), """
+                {"id":"slow-rust","name":"Slow","version":"1.0.0","runtime":"rust","artifact":"slow.sh"}
+                """);
+        KernelManager manager = new KernelManager(tempDir.resolve("slow-kernels"));
+        manager.install(folder);
+        Thread launch = new Thread(() -> {
+            try {
+                Process game = manager.launchGame("slow-rust", List.of("/usr/bin/true"), tempDir, Map.of(), null, false);
+                game.destroyForcibly();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+        launch.start();
+        Thread.sleep(200);
+        long started = System.nanoTime();
+        assertFalse(manager.list().isEmpty());
+        long elapsed = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertTrue(elapsed < 1000, "list waited " + elapsed + "ms");
+        launch.join(5000);
+    }
+
+    private Path rustPackage(Path folder, String id, String version) throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("pmcl-kernel.json"), """
+                {"id":"%s","name":"Demo","version":"%s","runtime":"rust","artifact":"run.sh"}
+                """.formatted(id, version));
+        Files.writeString(folder.resolve("run.sh"), "#!/bin/sh\nexit 0\n");
+        executable(folder.resolve("run.sh"));
+        return folder;
+    }
+
+    private static void executable(Path script) throws Exception {
+        Files.setPosixFilePermissions(script, EnumSet.of(
+                PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_WRITE,
+                PosixFilePermission.OWNER_EXECUTE));
     }
 }
