@@ -15,6 +15,8 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
@@ -22,8 +24,10 @@ import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class KernelManagerTest {
@@ -483,12 +487,217 @@ class KernelManagerTest {
         launch.join(5000);
     }
 
+    @Test
+    void leftoverStageDirectoryIsRemoved() throws Exception {
+        Path root = tempDir.resolve("stage-kernels");
+        Files.createDirectories(root.resolve(".pmcl-stage-old"));
+        Files.writeString(root.resolve(".pmcl-stage-old/pmcl-kernel.json"), """
+                {"id":"ghost","name":"Ghost","version":"1.0.0","runtime":"rust","artifact":"run.sh"}
+                """);
+        KernelManager manager = new KernelManager(root);
+        assertTrue(manager.list().isEmpty());
+        assertFalse(Files.exists(root.resolve(".pmcl-stage-old")));
+    }
+
+    @Test
+    void interruptedReplaceIsRestoredOnNextStart() throws Exception {
+        Path root = tempDir.resolve("recover-kernels");
+        KernelManager manager = new KernelManager(root);
+        manager.install(rustPackage(tempDir.resolve("recover-pkg"), "demo", "1.0.0"));
+        Path data = root.resolve("demo").resolve("data");
+        Files.createDirectories(data);
+        Files.writeString(data.resolve("keep.txt"), "safe");
+        Path retired = root.resolve(".pmcl-retired-demo-10");
+        Files.move(root.resolve("demo"), retired);
+        Files.createDirectories(root.resolve("demo"));
+        Files.writeString(root.resolve("demo").resolve("broken.txt"), "partial");
+
+        KernelManager again = new KernelManager(root);
+        assertEquals("1.0.0", again.list().get(0).getManifest().getVersion());
+        assertEquals("safe", Files.readString(root.resolve("demo").resolve("data").resolve("keep.txt")));
+        assertFalse(Files.exists(retired));
+        assertFalse(Files.exists(root.resolve("demo").resolve("broken.txt")));
+    }
+
+    @Test
+    void retiredDataIsCopiedBackWhenTheNewTreeHasNoCopy() throws Exception {
+        Path root = tempDir.resolve("merge-kernels");
+        KernelManager manager = new KernelManager(root);
+        manager.install(rustPackage(tempDir.resolve("merge-pkg"), "demo", "1.0.0"));
+        Path data = root.resolve("demo").resolve("data");
+        Files.createDirectories(data);
+        Files.writeString(data.resolve("keep.txt"), "safe");
+        Path retired = root.resolve(".pmcl-retired-demo-4");
+        Files.move(root.resolve("demo"), retired);
+        manager.install(rustPackage(tempDir.resolve("merge-pkg-2"), "demo", "2.0.0"));
+
+        KernelManager again = new KernelManager(root);
+        assertEquals("2.0.0", again.list().get(0).getManifest().getVersion());
+        assertEquals("safe", Files.readString(root.resolve("demo").resolve("data").resolve("keep.txt")));
+        assertFalse(Files.exists(retired));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void failedProbeKeepsTheKernelThatIsAlreadyRunning() throws Exception {
+        Path root = tempDir.resolve("probe-kernels");
+        KernelManager manager = new KernelManager(root);
+        try {
+            manager.install(sleeperPackage(tempDir.resolve("sleeper"), "stay"));
+            assertEquals(KernelManager.HEALTH_READY, manager.setEnabled("stay", true).getHealth());
+            long pid = Long.parseLong(Files.readString(root.resolve("stay").resolve("data").resolve("pid")).strip());
+            assertTrue(ProcessHandle.of(pid).orElseThrow().isAlive());
+            Files.writeString(root.resolve("stay").resolve("data").resolve("fail-next"), "1");
+            KernelManager.Installed again = manager.setEnabled("stay", true);
+            assertEquals(KernelManager.HEALTH_READY, again.getHealth());
+            assertTrue(ProcessHandle.of(pid).orElseThrow().isAlive());
+        } finally {
+            manager.stopAll();
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void failedReinstallRestartsTheKernelThatWasAlreadyRunning() throws Exception {
+        Path root = tempDir.resolve("restart-kernels");
+        KernelManager manager = new KernelManager(root);
+        Path secret = root.resolve("stay").resolve("data").resolve("secret.bin");
+        try {
+            manager.install(sleeperPackage(tempDir.resolve("sleeper-restart"), "stay"));
+            assertEquals(KernelManager.HEALTH_READY, manager.setEnabled("stay", true).getHealth());
+            Path data = root.resolve("stay").resolve("data");
+            Files.writeString(data.resolve("keep.txt"), "safe");
+            Files.write(secret, new byte[] {1});
+            Files.setPosixFilePermissions(secret, EnumSet.noneOf(PosixFilePermission.class));
+            assertThrows(IOException.class,
+                    () -> manager.install(rustPackage(tempDir.resolve("next"), "stay", "2.0.0")));
+            assertEquals("1.0.0", manager.list().get(0).getManifest().getVersion());
+            assertEquals("safe", Files.readString(data.resolve("keep.txt")));
+            assertEquals(KernelManager.HEALTH_READY, manager.list().get(0).getHealth());
+            long pid = Long.parseLong(Files.readString(data.resolve("pid")).strip());
+            assertTrue(ProcessHandle.of(pid).orElseThrow().isAlive());
+        } finally {
+            manager.stopAll();
+            if (Files.exists(secret)) {
+                Files.setPosixFilePermissions(secret, EnumSet.of(
+                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+            }
+        }
+    }
+
+    @Test
+    void disablingDuringLaunchDoesNotCloseTheKernelLoader() throws Exception {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        assumeTrue(compiler != null, "测试需要 JDK 的 javac");
+        Path classes = tempDir.resolve("hold-classes");
+        Files.createDirectories(classes);
+        Path source = tempDir.resolve("HoldKernel.java");
+        Files.writeString(source, """
+                package demo;
+                import com.pmcl.plugin.kernel.KernelHost;
+                import com.pmcl.plugin.kernel.LauncherKernel;
+                import java.nio.charset.StandardCharsets;
+                import java.nio.file.Files;
+                import java.nio.file.Path;
+                import java.util.List;
+                import java.util.Map;
+                public class HoldKernel implements LauncherKernel {
+                    public String id() { return "hold-kernel"; }
+                    public Process launch(KernelHost host, List<String> command, Path directory,
+                                          Map<String, String> environment, Path appendLog,
+                                          boolean discardOutput) throws Exception {
+                        Files.writeString(host.dataDirectory().resolve("entered.txt"), "1", StandardCharsets.UTF_8);
+                        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+                        while (!Files.exists(host.dataDirectory().resolve("release"))) {
+                            if (System.nanoTime() > deadline) throw new IllegalStateException("release");
+                            Thread.sleep(20);
+                        }
+                        Class.forName("demo.Helper", true, HoldKernel.class.getClassLoader());
+                        Files.writeString(host.dataDirectory().resolve("helper.txt"),
+                                Helper.token(), StandardCharsets.UTF_8);
+                        return LauncherKernel.super.launch(host, command, directory, environment, appendLog, discardOutput);
+                    }
+                }
+                """);
+        Path helper = tempDir.resolve("Helper.java");
+        Files.writeString(helper, """
+                package demo;
+                public class Helper {
+                    public static String token() { return "held"; }
+                }
+                """);
+        assertEquals(0, compiler.run(null, null, null, "-d", classes.toString(),
+                "-cp", System.getProperty("java.class.path"), source.toString(), helper.toString()));
+        Path jar = tempDir.resolve("hold-kernel.jar");
+        try (var out = new java.util.jar.JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.jar.JarEntry("pmcl-kernel.json"));
+            out.write("""
+                    {"id":"hold-kernel","name":"Hold","version":"1.0.0","runtime":"java","entry":"demo.HoldKernel"}
+                    """.getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+            for (String name : List.of("demo/HoldKernel.class", "demo/Helper.class")) {
+                out.putNextEntry(new java.util.jar.JarEntry(name));
+                out.write(Files.readAllBytes(classes.resolve(name)));
+                out.closeEntry();
+            }
+        }
+        KernelManager manager = new KernelManager(tempDir.resolve("kernels-hold"));
+        manager.install(jar);
+        assertEquals(KernelManager.HEALTH_READY, manager.setEnabled("hold-kernel", true).getHealth());
+        Path data = tempDir.resolve("kernels-hold").resolve("hold-kernel").resolve("data");
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread launch = new Thread(() -> {
+            try {
+                Process game = manager.launchGame("hold-kernel", List.of(javaBin, "-version"),
+                        tempDir, Map.of(), null, true);
+                game.waitFor();
+            } catch (Throwable t) {
+                error.set(t);
+            }
+        });
+        try {
+            launch.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!Files.exists(data.resolve("entered.txt"))) {
+                if (System.nanoTime() > deadline) fail("启动没有进入内核");
+                Thread.sleep(20);
+            }
+            manager.setEnabled("hold-kernel", false);
+            Files.writeString(data.resolve("release"), "1");
+            launch.join(10000);
+            assertNull(error.get());
+            assertEquals("held", Files.readString(data.resolve("helper.txt")).strip());
+        } finally {
+            manager.stopAll();
+        }
+    }
+
     private Path rustPackage(Path folder, String id, String version) throws Exception {
         Files.createDirectories(folder);
         Files.writeString(folder.resolve("pmcl-kernel.json"), """
                 {"id":"%s","name":"Demo","version":"%s","runtime":"rust","artifact":"run.sh"}
                 """.formatted(id, version));
         Files.writeString(folder.resolve("run.sh"), "#!/bin/sh\nexit 0\n");
+        executable(folder.resolve("run.sh"));
+        return folder;
+    }
+
+    private Path sleeperPackage(Path folder, String id) throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("pmcl-kernel.json"), """
+                {"id":"%s","name":"Demo","version":"1.0.0","runtime":"rust","artifact":"run.sh"}
+                """.formatted(id));
+        Files.writeString(folder.resolve("run.sh"), """
+                #!/bin/sh
+                mkdir -p data
+                if [ -f data/fail-next ]; then
+                  exit 1
+                fi
+                echo $$ > data/pid
+                printf '%s\\n' '{"ok":true}'
+                exec sleep 60
+                """);
         executable(folder.resolve("run.sh"));
         return folder;
     }

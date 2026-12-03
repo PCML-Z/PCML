@@ -21,6 +21,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,6 +64,7 @@ public final class KernelManager {
         this.root = root;
         this.stateFile = root.resolve("state.json");
         loadState();
+        recoverInterruptedInstalls();
     }
 
     public synchronized List<Installed> list() {
@@ -106,10 +108,7 @@ public final class KernelManager {
             else throw new KernelException("invalid_package");
         }
         try {
-            synchronized (this) {
-                swapInstall(kernelDir(staged.manifest.getId()), staged.directory, staged.manifest.getId());
-                staged.directory = null;
-            }
+            publishInstall(staged);
         } finally {
             if (staged.directory != null) deleteTree(staged.directory);
         }
@@ -269,37 +268,83 @@ public final class KernelManager {
         }
     }
 
-    /** 新目录已经复制完成才换上。换失败时把旧目录移回去，data 不会丢。 */
-    private void swapInstall(Path dest, Path staging, String id) throws IOException {
-        stopLocked(id);
+    /**
+     * 先把正在使用的 data 放进新目录，再改名换上。
+     * 拷贝失败时旧目录还在原处。改名失败时只把旧目录移回去，不删除它。
+     */
+    private void publishInstall(Staged staged) throws IOException {
+        String id = staged.manifest.getId();
+        Path dest = kernelDir(id);
+        synchronized (bootLock) {
+            boolean wasRunning;
+            synchronized (this) {
+                wasRunning = running.containsKey(id);
+                stopLocked(id);
+            }
+            try {
+                adoptData(dest, staged.directory);
+                swapRenames(dest, staged, id);
+            } catch (IOException | RuntimeException e) {
+                if (wasRunning) restartStopped(id);
+                if (e instanceof IOException io) throw io;
+                throw new IOException(e.getMessage() == null ? "kernel replace failed" : e.getMessage(), e);
+            }
+        }
+    }
+
+    /** 用户数据盖过安装包里的同名文件。符号链接不跟着走。 */
+    private static void adoptData(Path installed, Path staging) throws IOException {
+        Path data = installed.resolve("data");
+        if (!Files.isDirectory(data) || Files.isSymbolicLink(data)) return;
+        copyQuiet(data, staging.resolve("data"));
+    }
+
+    private void swapRenames(Path dest, Staged staged, String id) throws IOException {
+        Path staging = staged.directory;
         Path retired = null;
         if (Files.exists(dest)) {
-            retired = root.resolve(".pmcl-retired-" + id + "-" + System.nanoTime());
+            retired = root.resolve(".pmcl-retired-" + id + "-" + Long.toUnsignedString(System.nanoTime()));
             Files.move(dest, retired);
         }
         try {
             Files.move(staging, dest);
-            if (retired != null) {
-                Path oldData = retired.resolve("data");
-                if (Files.isDirectory(oldData)) copyQuiet(oldData, dest.resolve("data"));
-                deleteTree(retired);
-                retired = null;
-            }
         } catch (IOException | RuntimeException e) {
-            if (Files.exists(dest)) {
+            if (retired != null && !readableManifest(dest) && readableManifest(retired)) {
                 try {
-                    deleteTree(dest);
-                } catch (IOException ignored) {
-                }
-            }
-            if (retired != null && !Files.exists(dest)) {
-                try {
-                    Files.move(retired, dest);
+                    restoreRetired(dest, retired);
                 } catch (IOException ignored) {
                 }
             }
             if (e instanceof IOException io) throw io;
             throw new IOException(e.getMessage() == null ? "kernel replace failed" : e.getMessage(), e);
+        }
+        staged.directory = null;
+        if (retired != null) {
+            try {
+                deleteTree(retired);
+            } catch (IOException e) {
+                System.err.println("[Kernel] 旧内核目录还留着: " + e.getMessage());
+            }
+        }
+    }
+
+    /** 替换没有完成时，把刚才停掉的旧内核再拉起来。 */
+    private void restartStopped(String id) {
+        Path dir = kernelDir(id);
+        if (!readableManifest(dir)) return;
+        try {
+            KernelManifest current = KernelManifest.read(dir.resolve(KernelManifest.FILE_NAME));
+            Running restarted = boot(current);
+            synchronized (this) {
+                if (!enabled.contains(id) || running.containsKey(id)) {
+                    discard(restarted);
+                    return;
+                }
+                running.put(id, restarted);
+                health.put(id, new Health(HEALTH_READY, ""));
+            }
+        } catch (IOException | KernelException | RuntimeException e) {
+            System.err.println("[Kernel] 安装失败后没能恢复正在运行的内核: " + e.getMessage());
         }
     }
 
@@ -310,9 +355,6 @@ public final class KernelManager {
     }
 
     private void activate(KernelManifest manifest) {
-        synchronized (this) {
-            stopLocked(manifest.getId());
-        }
         Running started = null;
         KernelException failure = null;
         synchronized (bootLock) {
@@ -323,20 +365,23 @@ public final class KernelManager {
             }
         }
         synchronized (this) {
-            if (!enabled.contains(manifest.getId()) || failure != null || started == null) {
+            String id = manifest.getId();
+            if (!enabled.contains(id) || failure != null || started == null) {
                 discard(started);
-                if (enabled.contains(manifest.getId())) {
+                if (!enabled.contains(id)) {
+                    stopLocked(id);
+                    health.put(id, new Health(HEALTH_DISABLED, ""));
+                } else if (!running.containsKey(id)) {
                     String code = failure != null && HEALTH_MISSING_RUNTIME.equals(failure.code())
                             ? HEALTH_MISSING_RUNTIME : HEALTH_FAILED;
                     String detail = failure == null ? "" : (failure.detail().isEmpty() ? failure.code() : failure.detail());
-                    health.put(manifest.getId(), new Health(code, detail));
-                } else {
-                    health.put(manifest.getId(), new Health(HEALTH_DISABLED, ""));
+                    health.put(id, new Health(code, detail));
                 }
                 return;
             }
-            running.put(manifest.getId(), started);
-            health.put(manifest.getId(), new Health(HEALTH_READY, ""));
+            Running previous = running.put(id, started);
+            health.put(id, new Health(HEALTH_READY, ""));
+            if (previous != null && previous != started) release(previous);
         }
     }
 
@@ -356,12 +401,7 @@ public final class KernelManager {
             System.err.println("[Kernel] 丢弃未发布的内核失败: " + e.getMessage());
         }
         if (started.process != null) started.process.destroyForcibly();
-        if (started.loader != null) {
-            try {
-                started.loader.close();
-            } catch (IOException ignored) {
-            }
-        }
+        started.closeLoader();
     }
 
     private Running startJava(KernelManifest manifest) throws KernelException {
@@ -450,13 +490,18 @@ public final class KernelManager {
     private Process launchJavaGame(KernelManifest manifest, List<String> command, Path directory,
                                    Map<String, String> env, Path appendLog,
                                    boolean discardOutput) throws KernelException {
-        LauncherKernel live;
+        Running current;
         synchronized (this) {
-            Running current = running.get(manifest.getId());
-            live = current == null ? null : current.kernel;
+            current = running.get(manifest.getId());
+            if (current != null && current.kernel != null && !current.stopping) current.launches++;
+            else current = null;
         }
-        if (live != null) {
-            return invokeLaunch(live, manifest, command, directory, env, appendLog, discardOutput);
+        if (current != null) {
+            try {
+                return invokeLaunch(current.kernel, manifest, command, directory, env, appendLog, discardOutput);
+            } finally {
+                finishLaunch(current);
+            }
         }
         Path dir = kernelDir(manifest.getId());
         Path artifact = resolveInside(dir, manifest.getArtifact());
@@ -722,18 +767,25 @@ public final class KernelManager {
 
     private void stopLocked(String id) {
         Running current = running.remove(id);
-        if (current == null) return;
+        if (current != null) release(current);
+    }
+
+    /** 还有游戏正在从这个内核启动时，不关掉它的类加载器。 */
+    private void release(Running current) {
+        current.stopping = true;
         try {
             if (current.kernel != null) current.kernel.stop();
         } catch (RuntimeException e) {
-            System.err.println("[Kernel] 停止 " + id + " 失败: " + e.getMessage());
+            System.err.println("[Kernel] 停止内核失败: " + e.getMessage());
         }
         if (current.process != null) current.process.destroyForcibly();
-        if (current.loader != null) {
-            try {
-                current.loader.close();
-            } catch (IOException ignored) {
-            }
+        if (current.launches == 0) current.closeLoader();
+    }
+
+    private void finishLaunch(Running current) {
+        synchronized (this) {
+            current.launches--;
+            if (current.stopping && current.launches == 0) current.closeLoader();
         }
     }
 
@@ -868,6 +920,7 @@ public final class KernelManager {
     private static void copyQuiet(Path source, Path dest) throws IOException {
         try (var walk = Files.walk(source)) {
             for (Path path : walk.toList()) {
+                if (Files.isSymbolicLink(path)) continue;
                 Path rel = source.relativize(path);
                 Path target = dest.resolve(rel);
                 if (Files.isDirectory(path)) Files.createDirectories(target);
@@ -877,6 +930,153 @@ public final class KernelManager {
                 }
             }
         }
+    }
+
+    /** 上次替换改到一半时，把还完整的旧目录放回去，并清掉临时目录。 */
+    private void recoverInterruptedInstalls() {
+        if (!Files.isDirectory(root)) return;
+        List<Path> children;
+        try (var stream = Files.list(root)) {
+            children = stream.filter(Files::isDirectory).toList();
+        } catch (IOException e) {
+            System.err.println("[Kernel] 读取内核目录失败: " + e.getMessage());
+            return;
+        }
+        for (Path dir : children) {
+            if (!dir.getFileName().toString().startsWith(".pmcl-stage-")) continue;
+            try {
+                deleteTree(dir);
+            } catch (IOException e) {
+                System.err.println("[Kernel] 清掉未完成的安装目录失败: " + e.getMessage());
+            }
+        }
+        Map<String, Path> newest = new HashMap<>();
+        Map<String, Long> nanos = new HashMap<>();
+        List<Path> retiredDirs = new ArrayList<>();
+        for (Path dir : children) {
+            if (!Files.exists(dir)) continue;
+            String name = dir.getFileName().toString();
+            String id = dottedKernelId(name, ".pmcl-retired-");
+            if (id == null) continue;
+            retiredDirs.add(dir);
+            long nano = Long.parseUnsignedLong(name.substring(name.lastIndexOf('-') + 1));
+            Long known = nanos.get(id);
+            if (known == null || Long.compareUnsigned(nano, known) > 0) {
+                nanos.put(id, nano);
+                newest.put(id, dir);
+            }
+        }
+        for (Map.Entry<String, Path> entry : newest.entrySet()) {
+            Path retired = entry.getValue();
+            String id = entry.getKey();
+            Path live = kernelDir(id);
+            try {
+                if (!sameKernel(retired, id)) continue;
+                if (!readableManifest(live)) {
+                    restoreRetired(live, retired);
+                } else {
+                    mergeMissing(retired.resolve("data"), live.resolve("data"));
+                    deleteTree(retired);
+                }
+                if (!readableManifest(live)) continue;
+                for (Path other : retiredDirs) {
+                    if (other.equals(retired) || !Files.exists(other)) continue;
+                    if (!id.equals(dottedKernelId(other.getFileName().toString(), ".pmcl-retired-"))) continue;
+                    deleteTree(other);
+                }
+            } catch (IOException e) {
+                System.err.println("[Kernel] 恢复中断的内核安装失败: " + e.getMessage());
+            }
+        }
+        for (Path dir : children) {
+            if (!Files.exists(dir)) continue;
+            String id = dottedKernelId(dir.getFileName().toString(), ".pmcl-broken-");
+            if (id != null && readableManifest(kernelDir(id))) {
+                try {
+                    deleteTree(dir);
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    private void restoreRetired(Path live, Path retired) throws IOException {
+        Path broken = null;
+        if (Files.exists(live)) {
+            broken = root.resolve(".pmcl-broken-" + live.getFileName() + "-"
+                    + Long.toUnsignedString(System.nanoTime()));
+            Files.move(live, broken);
+        }
+        try {
+            Files.move(retired, live);
+        } catch (IOException e) {
+            if (broken != null && !Files.exists(live)) {
+                try {
+                    Files.move(broken, live);
+                } catch (IOException ignored) {
+                }
+            }
+            throw e;
+        }
+        if (broken != null) {
+            try {
+                deleteTree(broken);
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static void mergeMissing(Path source, Path dest) throws IOException {
+        if (!Files.isDirectory(source) || Files.isSymbolicLink(source)) return;
+        try (var walk = Files.walk(source)) {
+            for (Path path : walk.toList()) {
+                if (Files.isSymbolicLink(path)) continue;
+                Path target = dest.resolve(source.relativize(path));
+                if (Files.isDirectory(path)) {
+                    Files.createDirectories(target);
+                } else if (Files.isRegularFile(path) && !Files.exists(target)) {
+                    if (target.getParent() != null) Files.createDirectories(target.getParent());
+                    Files.copy(path, target);
+                }
+            }
+        }
+    }
+
+    private static boolean readableManifest(Path dir) {
+        if (dir == null || !Files.isDirectory(dir)) return false;
+        try {
+            KernelManifest.read(dir.resolve(KernelManifest.FILE_NAME));
+            return true;
+        } catch (IOException | KernelException e) {
+            return false;
+        }
+    }
+
+    private static boolean sameKernel(Path dir, String id) {
+        try {
+            return id.equals(KernelManifest.read(dir.resolve(KernelManifest.FILE_NAME)).getId());
+        } catch (IOException | KernelException e) {
+            return false;
+        }
+    }
+
+    /** {@code .pmcl-retired-<id>-<数字>} 或 {@code .pmcl-broken-<id>-<数字>}。 */
+    private static String dottedKernelId(String dirname, String prefix) {
+        if (dirname == null || !dirname.startsWith(prefix)) return null;
+        String rest = dirname.substring(prefix.length());
+        int dash = rest.lastIndexOf('-');
+        if (dash <= 0) return null;
+        String nano = rest.substring(dash + 1);
+        if (nano.isEmpty() || !nano.chars().allMatch(Character::isDigit)) return null;
+        String id = rest.substring(0, dash);
+        if (id.length() < 2 || id.length() > 32 || id.charAt(0) == '-' || id.charAt(id.length() - 1) == '-') {
+            return null;
+        }
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c != '-' && (c < 'a' || c > 'z') && (c < '0' || c > '9')) return null;
+        }
+        return id;
     }
 
     private void loadState() {
@@ -966,6 +1166,9 @@ public final class KernelManager {
         final LauncherKernel kernel;
         final URLClassLoader loader;
         final Process process;
+        int launches;
+        boolean stopping;
+        boolean loaderClosed;
 
         private Running(LauncherKernel kernel, URLClassLoader loader, Process process) {
             this.kernel = kernel;
@@ -979,6 +1182,15 @@ public final class KernelManager {
 
         static Running process(Process process) {
             return new Running(null, null, process);
+        }
+
+        void closeLoader() {
+            if (loaderClosed || loader == null) return;
+            loaderClosed = true;
+            try {
+                loader.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 
