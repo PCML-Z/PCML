@@ -20,6 +20,7 @@ import java.util.List;
  *   <li>{@code friend_ack}  — 好友请求应答</li>
  *   <li>{@code status}      — 在线状态变更</li>
  *   <li>{@code mp_session}  — 当前联机房间（仅已是好友的加密信道）</li>
+ *   <li>{@code neighbor_jump} — 比邻跳跃对局卡片（没有存档和 jar）</li>
  *   <li>{@code call_*}      — 通话信令</li>
  * </ul>
  */
@@ -411,6 +412,39 @@ public final class FriendProtocol {
 
         public String toJson() {
             return GSON.toJson(this);
+        }
+    }
+
+    /**
+     * 比邻跳跃对局。只描述要玩的版本和模组，不携带存档。
+     * {@code world} 为空表示这局已经结束。
+     */
+    public static final class NeighborJump {
+        public String type = "neighbor_jump";
+        public String from;
+        public String world = "";
+        public String folder = "";
+        public String game = "";
+        public String loader = "";
+        public String loaderVersion = "";
+        public String versionId = "";
+        public String backend = "";
+        public String invitation = "";
+        public List<Mod> mods = new ArrayList<>();
+        public long ts;
+
+        public static NeighborJump fromJson(String json) {
+            return GSON.fromJson(json, NeighborJump.class);
+        }
+
+        public String toJson() {
+            return GSON.toJson(this);
+        }
+
+        public static final class Mod {
+            public String name = "";
+            public String sha1 = "";
+            public String url = "";
         }
     }
 

@@ -35,6 +35,7 @@ import com.pmcl.ui.viewmodel.joinRoom
 import com.pmcl.ui.viewmodel.leaveRoom
 import com.pmcl.ui.viewmodel.refreshRooms
 import com.pmcl.ui.viewmodel.joinSavedRoom
+import com.pmcl.ui.viewmodel.neighborJumpRoom
 import com.pmcl.ui.viewmodel.renameRoom
 import com.pmcl.ui.viewmodel.removeRoom
 import com.pmcl.ui.viewmodel.copyInvitation
@@ -779,6 +780,9 @@ private fun RoomCard(
             }
             IconButton(onClick = { vm.removeRoom(room.id) }) {
                 Icon(Icons.Filled.Delete, I18n.t("mp.rooms.delete"), Modifier.size(16.dp))
+            }
+            TextButton(onClick = { vm.neighborJumpRoom(room) }) {
+                Text(I18n.t("friend.neighbor.name"))
             }
             if (isCurrent) {
                 Text(

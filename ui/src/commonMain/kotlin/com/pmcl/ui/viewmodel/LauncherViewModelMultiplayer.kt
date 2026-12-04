@@ -350,6 +350,13 @@ fun LauncherViewModel.publishFriendMpSession() {
     val mgr = core.multiplayer()
     if (mgr.state != com.pmcl.core.multiplayer.MultiplayerManager.State.CONNECTED) {
         fm.publishMultiplayer("", "", "", 0)
+        if (pendingNeighborOffer != null &&
+            (mgr.state == com.pmcl.core.multiplayer.MultiplayerManager.State.DISCONNECTED ||
+                mgr.state == com.pmcl.core.multiplayer.MultiplayerManager.State.FAILED)) {
+            fm.publishNeighborJump(null)
+            pendingNeighborOffer = null
+            pendingNeighborMemory = null
+        }
         return
     }
     var host = ""
@@ -365,6 +372,12 @@ fun LauncherViewModel.publishFriendMpSession() {
         port = detectMinecraftLanPort()
     }
     fm.publishMultiplayer(mgr.backend.name, mgr.generateInvitation(), host, port)
+    val offer = pendingNeighborOffer
+    if (offer != null) {
+        offer.backend = mgr.backend.name
+        offer.invitation = mgr.generateInvitation()
+        fm.publishNeighborJump(offer)
+    }
 }
 
 /**
@@ -418,10 +431,13 @@ private fun LauncherViewModel.rememberCurrentRoom() {
     val invite = mgr.generateInvitation()
     val address = if (backend == "REDSTONE") mgr.currentRoomCode else mgr.virtualIp
     runCatching {
-        core.roomStore().remember(
+        val saved = core.roomStore().remember(
             backend, invite, address, preferences.getRedstoneMaxPlayers(),
             roomDisplayName(backend)
         )
+        pendingNeighborMemory?.let { memory ->
+            com.pmcl.core.neighbor.NeighborJump.rememberRoom(config.workDir, saved.id, memory)
+        }
     }.onFailure {
         System.err.println("[LauncherVM] 保存联机房间失败: ${it.message}")
         _status.value = I18n.t("mp.rooms.unreadable")

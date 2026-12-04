@@ -119,6 +119,7 @@ public final class FriendManager implements AutoCloseable {
             CALL_ENDED,
             CALL_ICE_CANDIDATE,
             MP_SESSION,
+            NEIGHBOR_JUMP,
             GROUP_CHANGED,
             GROUP_JOIN_RESULT,
         }
@@ -146,6 +147,11 @@ public final class FriendManager implements AutoCloseable {
     /** 等待分享者回复的加入请求：groupId → 分享者身份。 */
     private final Map<String, String> pendingGroupJoins = new ConcurrentHashMap<>();
     private final List<Consumer<FriendEvent>> eventListeners = new CopyOnWriteArrayList<>();
+    /** 好友发来的比邻跳跃，key = identity */
+    private final java.util.Map<String, FriendProtocol.NeighborJump> peerJumps = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile FriendProtocol.NeighborJump localJump;
+    private static final long NEIGHBOR_JUMP_TTL_MS = 30L * 60L * 1000L;
+
     /** 好友发来的联机房间，key = identity */
     private final Map<String, FriendProtocol.MpSession> peerSessions = new ConcurrentHashMap<>();
     /** 同一局域网里还不是好友的 PMCL，超过一段时间没再广播就去掉。 */
@@ -235,6 +241,8 @@ public final class FriendManager implements AutoCloseable {
                     fireEvent(FriendEvent.Type.FRIEND_ONLINE, store.getFriend(peerId));
                 }
                 pushLocalSession(peerId);
+            pushLocalJump(peerId);
+                pushLocalJump(peerId);
                 // 主动建立 TCP 连接
                 if (peer.ip != null && !peer.ip.isEmpty() && peer.chatPort > 0) {
                     getOrCreateClient(peerId, peer.ip, peer.chatPort);
@@ -1070,6 +1078,55 @@ public final class FriendManager implements AutoCloseable {
         broadcastSession(clean);
     }
 
+    /** 把比邻跳跃清单发给在线好友。world 为空时通知对方清除。 */
+    public void publishNeighborJump(FriendProtocol.NeighborJump raw) {
+        String myId = identityManager.getIdentity() != null
+                ? identityManager.getIdentity().toString() : "";
+        if (raw == null || raw.world == null || raw.world.isBlank()) {
+            if (localJump != null) {
+                localJump = null;
+                broadcastJump(clearedJump(myId));
+            }
+            return;
+        }
+        FriendProtocol.NeighborJump clean = com.pmcl.core.neighbor.NeighborJump.sanitize(raw, myId);
+        if (clean == null || clean.world == null || clean.world.isBlank()) return;
+        localJump = clean;
+        broadcastJump(clean);
+    }
+
+    public List<FriendProtocol.NeighborJump> neighborJumps() {
+        long now = System.currentTimeMillis();
+        List<FriendProtocol.NeighborJump> out = new ArrayList<>();
+        for (FriendProtocol.NeighborJump jump : peerJumps.values()) {
+            if (jump == null || jump.from == null || jump.world == null || jump.world.isBlank()) continue;
+            if (now - jump.ts > NEIGHBOR_JUMP_TTL_MS) continue;
+            out.add(jump);
+        }
+        return out;
+    }
+
+    private FriendProtocol.NeighborJump clearedJump(String myId) {
+        FriendProtocol.NeighborJump jump = new FriendProtocol.NeighborJump();
+        jump.from = myId;
+        jump.world = "";
+        return jump;
+    }
+
+    private void broadcastJump(FriendProtocol.NeighborJump jump) {
+        if (jump == null) return;
+        String json = jump.toJson();
+        for (FriendStore.FriendEntry friend : store.getAllFriends()) {
+            sendSession(friend.identity, json);
+        }
+    }
+
+    private void pushLocalJump(String identity) {
+        FriendProtocol.NeighborJump jump = localJump;
+        if (jump == null || identity == null) return;
+        sendSession(identity, jump.toJson());
+    }
+
     /** 当前仍有效的好友房间。 */
     public List<FriendProtocol.MpSession> getMultiplayerSessions() {
         long now = System.currentTimeMillis();
@@ -1370,6 +1427,19 @@ public final class FriendManager implements AutoCloseable {
                 peerSessions.put(channelIdentity, clean);
                 fireEvent(FriendEvent.Type.MP_SESSION, clean);
             }
+            case "neighbor_jump" -> {
+                if (!store.isFriend(channelIdentity)) return;
+                FriendProtocol.NeighborJump incoming = FriendProtocol.NeighborJump.fromJson(jsonLine);
+                FriendProtocol.NeighborJump clean = com.pmcl.core.neighbor.NeighborJump.sanitize(incoming, channelIdentity);
+                if (clean == null || clean.world == null || clean.world.isBlank()) {
+                    if (peerJumps.remove(channelIdentity) != null) {
+                        fireEvent(FriendEvent.Type.NEIGHBOR_JUMP, null);
+                    }
+                    return;
+                }
+                peerJumps.put(channelIdentity, clean);
+                fireEvent(FriendEvent.Type.NEIGHBOR_JUMP, clean);
+            }
             case "status" -> {
                 FriendProtocol.StatusMessage status = FriendProtocol.StatusMessage.fromJson(jsonLine);
                 if (store.isFriend(channelIdentity)) {
@@ -1477,7 +1547,9 @@ public final class FriendManager implements AutoCloseable {
                 // 避免旧 client 的异步回调误删已建立的新 client
                 activeClients.remove(identity, client);
                 peerSessions.remove(identity);
+                peerJumps.remove(identity);
                 fireEvent(FriendEvent.Type.MP_SESSION, null);
+                fireEvent(FriendEvent.Type.NEIGHBOR_JUMP, null);
                 boolean changed = store.updateOnlineStatus(identity, false, "", 0);
                 if (changed) {
                     FriendStore.FriendEntry entry = store.getFriend(identity);
@@ -1495,6 +1567,7 @@ public final class FriendManager implements AutoCloseable {
                     fireEvent(FriendEvent.Type.FRIEND_ONLINE, store.getFriend(identity));
                 }
                 pushLocalSession(identity);
+                pushLocalJump(identity);
                 // 排空待发队列
                 Queue<Runnable> actions = pendingOnConnect.remove(identity);
                 if (actions != null) {
@@ -1536,7 +1609,9 @@ public final class FriendManager implements AutoCloseable {
                 if (id == null) return;
                 if (!activeClients.remove(id, client)) return;
                 peerSessions.remove(id);
+                peerJumps.remove(id);
                 fireEvent(FriendEvent.Type.MP_SESSION, null);
+                fireEvent(FriendEvent.Type.NEIGHBOR_JUMP, null);
                 boolean changed = store.updateOnlineStatus(id, false, "", 0);
                 if (changed) {
                     FriendStore.FriendEntry entry = store.getFriend(id);

@@ -46,7 +46,10 @@ import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.viewmodel.dismissNeighborPlan
 import com.pmcl.ui.viewmodel.joinFriendMultiplayer
+import com.pmcl.ui.viewmodel.neighborAccept
+import com.pmcl.ui.viewmodel.neighborInstall
 import com.pmcl.ui.widget.IdentityCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -100,6 +103,8 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
     var addFriendError by remember { mutableStateOf<String?>(null) }
     val pendingRequests = remember { mutableStateListOf<FriendManager.PendingRequest>() }
     var mpOffers by remember { mutableStateOf(friendManager.multiplayerSessions) }
+    var jumps by remember { mutableStateOf(friendManager.neighborJumps()) }
+    val neighborPlan by vm.neighborPlan.collectAsState()
 
     // 视频通话状态
     var activeCallSession by remember { mutableStateOf<com.pmcl.video.VideoCallSession?>(null) }
@@ -232,6 +237,9 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
                         mpOffers = friendManager.multiplayerSessions
                         refresh()
                     }
+                    FriendManager.FriendEvent.Type.NEIGHBOR_JUMP -> {
+                        jumps = friendManager.neighborJumps()
+                    }
                     FriendManager.FriendEvent.Type.MESSAGE_RECEIVED -> {
                         val currentId = selectedGroupId?.let { FriendStore.groupKey(it) } ?: selectedFriendId
                         if (currentId != null) {
@@ -317,6 +325,23 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
         }
 
         Spacer(Modifier.height(12.dp))
+
+        neighborPlan?.let { plan ->
+            NeighborPlanDialog(
+                plan = plan,
+                friendName = friends.find { it.identity == plan.card.from }?.displayName ?: "",
+                onDismiss = { vm.dismissNeighborPlan() },
+                onInstall = { vm.neighborInstall(plan.card) }
+            )
+        }
+        if (jumps.isNotEmpty()) {
+            NeighborJumpList(
+                jumps = jumps,
+                friends = friends,
+                onOpen = { vm.neighborAccept(it) }
+            )
+            Spacer(Modifier.height(8.dp))
+        }
 
         if (sectionId == "rooms") {
             FriendRoomsSection(
@@ -852,6 +877,82 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
             )
         }
     }
+}
+
+@Composable
+private fun NeighborJumpList(
+    jumps: List<com.pmcl.core.friend.FriendProtocol.NeighborJump>,
+    friends: List<FriendStore.FriendEntry>,
+    onOpen: (com.pmcl.core.friend.FriendProtocol.NeighborJump) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        jumps.forEach { jump ->
+            val name = friends.find { it.identity == jump.from }?.displayName ?: jump.from?.take(8).orEmpty()
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(I18n.t("friend.neighbor.card", name, jump.world),
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOf(jump.game, jump.loader).filter { !it.isNullOrBlank() }.joinToString(" "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FilledTonalButton(onClick = { onOpen(jump) }) {
+                        Text(I18n.t("friend.neighbor.name"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeighborPlanDialog(
+    plan: com.pmcl.ui.viewmodel.NeighborPlan,
+    friendName: String,
+    onDismiss: () -> Unit,
+    onInstall: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(I18n.t("friend.neighbor.name")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(I18n.t("friend.neighbor.mismatch", friendName, plan.card.world))
+                if (plan.missing.isNotEmpty()) {
+                    Text(plan.missing.joinToString("\n") { it.name },
+                        style = MaterialTheme.typography.labelSmall, maxLines = 8,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                if (plan.manualNames.isNotEmpty()) {
+                    Text(I18n.t("friend.neighbor.manual", plan.manualNames.size),
+                        style = MaterialTheme.typography.labelSmall)
+                }
+                if (!plan.versionReady) {
+                    Text(I18n.t("friend.neighbor.need_version", plan.card.game))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onInstall,
+                enabled = plan.versionReady && plan.missing.isNotEmpty()
+            ) { Text(I18n.t("friend.neighbor.install")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(I18n.t("common.cancel")) }
+        }
+    )
 }
 
 // =============================================================================

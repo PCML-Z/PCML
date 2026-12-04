@@ -53,6 +53,8 @@ import com.pmcl.core.i18n.I18n
 import com.pmcl.core.launch.CrashAnalyzer
 import com.pmcl.ui.viewmodel.LauncherViewModel
 import com.pmcl.ui.viewmodel.generateSupportPack
+import com.pmcl.ui.viewmodel.refreshNeighborGuard
+import com.pmcl.ui.viewmodel.restoreNeighborGuard
 import com.pmcl.ui.viewmodel.openCrashHelp
 import com.pmcl.ui.viewmodel.refreshInstalledMods
 import com.pmcl.ui.viewmodel.relaunchAfterCrash
@@ -77,6 +79,8 @@ fun GameCrashPopup(vm: LauncherViewModel) {
     val recovery by vm.recoveryMessage.collectAsState()
     val shareUrl by vm.shareUrl.collectAsState()
     val ev = event ?: return
+    val canRestore by vm.neighborGuard.collectAsState()
+    LaunchedEffect(ev) { vm.refreshNeighborGuard() }
 
     val reportBody = remember(ev) {
         val fromFile = ev.report?.content?.takeIf { it.isNotBlank() && !ev.live }
@@ -191,6 +195,16 @@ fun GameCrashPopup(vm: LauncherViewModel) {
                                     .padding(10.dp)
                                     .pmclVerticalScroll(reportScroll)
                             )
+                        }
+                        if (canRestore) {
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { vm.restoreNeighborGuard() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White.copy(alpha = 0.16f),
+                                    contentColor = CrashOnRed
+                                )
+                            ) { Text(I18n.t("friend.neighbor.restore")) }
                         }
                         if (recoveryActions.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))

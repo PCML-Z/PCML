@@ -52,6 +52,7 @@ import com.pmcl.ui.viewmodel.listBackups
 import com.pmcl.ui.viewmodel.openWorldFolder
 import com.pmcl.ui.viewmodel.refreshDatapacks
 import com.pmcl.ui.viewmodel.refreshWorlds
+import com.pmcl.ui.viewmodel.neighborJump
 import com.pmcl.ui.viewmodel.quickPlayWorld
 import com.pmcl.ui.viewmodel.restoreWorld
 import kotlinx.coroutines.Dispatchers
@@ -393,6 +394,9 @@ private fun WorldRow(
                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(I18n.t("world.quickplay"))
+                }
+                Button(onClick = { vm.neighborJump(world) }) {
+                    Text(I18n.t("friend.neighbor.name"))
                 }
                 Button(
                     onClick = {

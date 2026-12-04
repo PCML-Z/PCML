@@ -91,6 +91,7 @@ fun LauncherViewModel.updateMod(info: ModUpdateChecker.UpdateInfo) {
 
     scope.launch {
         try {
+            guardModChange()
             core.modUpdateChecker().updateMod(info, gameVersion, versionId) { status ->
                 _status.value = status
             }.join()
@@ -124,6 +125,7 @@ fun LauncherViewModel.updateAllMods() {
 
     scope.launch {
         try {
+            guardModChange()
             core.modUpdateChecker().updateAll(updates, gameVersion, versionId) { progress ->
                 _updateCheckProgress.value = progress[0] to progress[1]
                 _status.value = I18n.t("status.batch_updating_progress", progress[0], progress[1])

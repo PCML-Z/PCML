@@ -4525,6 +4525,10 @@ class LauncherViewModel {
     internal val realmBackups = MutableStateFlow<List<com.pmcl.core.realms.RealmsClient.Backup>>(emptyList())
     internal val realmBackupUrl = MutableStateFlow("")
     internal val microsoftCapes = MutableStateFlow<List<com.pmcl.core.auth.SkinManager.Cape>>(emptyList())
+    internal var pendingNeighborOffer: com.pmcl.core.friend.FriendProtocol.NeighborJump? = null
+    internal var pendingNeighborMemory: com.pmcl.core.neighbor.NeighborJump.Memory? = null
+    internal val neighborGuard = MutableStateFlow(false)
+    internal val neighborPlan = MutableStateFlow<NeighborPlan?>(null)
 
     // 实例启动上下文：launch() 读取此字段决定是否按实例模式启动
     @PublishedApi @Volatile internal var _pendingInstanceDir: java.nio.file.Path? = null
