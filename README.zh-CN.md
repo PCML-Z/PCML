@@ -8,7 +8,7 @@
   <img src="repo-stats.png" alt="PMCL repo stats">
 </p>
 
-**PMCL** (Personal Minecraft Custom Launcher) 是一个基于 Compose Desktop 构建的跨平台 Minecraft 启动器，采用 Material 3 设计语言
+**PMCL** (Proxima ML) 是一个基于 Compose Desktop 构建的跨平台 Minecraft 启动器，采用 Material 3 设计语言
 
 ## PMCL 有着强大的跨平台能力。它不仅支持 Windows、Linux、macOS三大常见的操作系统，同时也支持 x86、ARM、RISC-V、LoongArch 等不同的 CPU 架构。你可以使用 PMCL 在不同平台上轻松地游玩 Minecraft。
 
