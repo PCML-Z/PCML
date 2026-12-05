@@ -1,6 +1,7 @@
 package com.pmcl.ui.viewmodel
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -8,6 +9,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import com.pmcl.core.i18n.I18n
 import com.google.gson.reflect.TypeToken
 import com.pmcl.core.cache.DataCache
@@ -20,6 +22,50 @@ import com.pmcl.core.web.WikiBrowser
 
 /** 保护 _newsItems 的 read-modify-write，避免并发封面图回填竞态 */
 private val newsUpdateLock = Mutex()
+private val newsRetainLock = Any()
+private var newsRetains = 0
+private val newsGeneration = AtomicInteger()
+private var newsRefreshJob: Job? = null
+
+private fun newsStill(gen: Int) = gen == newsGeneration.get()
+
+/** 还有人在看，并且这次刷新没有被离开页面作废时，才把列表放回内存。 */
+private fun LauncherViewModel.publishNews(gen: Int, items: List<com.pmcl.core.news.NewsItem>): Boolean {
+    synchronized(newsRetainLock) {
+        if (gen != newsGeneration.get() || newsRetains == 0) return false
+        _newsItems.value = items
+        return true
+    }
+}
+
+/** 打开新闻页或竖屏新闻条时调用。最后一个观看者离开后才放掉列表。 */
+fun LauncherViewModel.retainNews() {
+    val first = synchronized(newsRetainLock) { ++newsRetains == 1 }
+    if (first && _newsItems.value.isEmpty()) refreshNews()
+}
+
+/** 离开新闻界面。磁盘缓存留着，下次打开再读进来。 */
+fun LauncherViewModel.releaseNews() {
+    val last = synchronized(newsRetainLock) {
+        if (newsRetains > 0) newsRetains--
+        if (newsRetains != 0) return@synchronized false
+        newsGeneration.incrementAndGet()
+        true
+    }
+    if (!last) return
+    newsRefreshJob?.cancel()
+    newsRefreshJob = null
+    newsImageJob?.cancel()
+    newsImageJob = null
+    val articleUrl = _articleContent.value?.getUrl().orEmpty()
+    _newsItems.value = emptyList()
+    _articleContent.value = null
+    _articleError.value = ""
+    _articleLoading.value = false
+    _newsLoading.value = false
+    DataCache.forget("news_list")
+    if (articleUrl.isNotEmpty()) DataCache.forget("article_" + articleUrl.hashCode())
+}
 
 // ============ 新闻 ============
 
@@ -29,17 +75,19 @@ private val newsUpdateLock = Mutex()
  */
 fun LauncherViewModel.refreshNews() {
     if (_newsLoading.value) return
-    scope.launch {
+    val gen = newsGeneration.get()
+    newsRefreshJob?.cancel()
+    newsRefreshJob = scope.launch {
         // 先读缓存秒开
         val cached = withContext(Dispatchers.IO) {
             DataCache.loadWithTimestamp("news_list", object : TypeToken<List<com.pmcl.core.news.NewsItem>>() {})
         }
+        if (!newsStill(gen)) return@launch
         if (cached != null) {
             @Suppress("UNCHECKED_CAST")
             val data = cached[0] as? List<com.pmcl.core.news.NewsItem> ?: return@launch
             val savedAt = cached[1] as? Long ?: return@launch
-            if (data.isNotEmpty()) {
-                _newsItems.value = data
+            if (data.isNotEmpty() && publishNews(gen, data)) {
                 _newsLoading.value = false
                 fetchNewsCoverImages(data)
             }
@@ -50,11 +98,13 @@ fun LauncherViewModel.refreshNews() {
                         val list = withContext(Dispatchers.IO) {
                             core.news().fetch(20).join()
                         }
+                        if (!newsStill(gen)) return@launch
                         transferNewsImageUrls(list)
-                        _newsItems.value = list
+                        if (!publishNews(gen, list)) return@launch
                         fetchNewsCoverImages(list)
                         DataCache.save("news_list", list)
-                        _status.value = if (list.isEmpty()) I18n.t("status.no_news") else I18n.t("status.news_loaded", list.size)
+                        if (!newsStill(gen)) DataCache.forget("news_list")
+                        else _status.value = if (list.isEmpty()) I18n.t("status.no_news") else I18n.t("status.news_loaded", list.size)
                     } catch (_: kotlinx.coroutines.CancellationException) {
                         throw kotlinx.coroutines.CancellationException()
                     } catch (_: Throwable) {
@@ -66,23 +116,28 @@ fun LauncherViewModel.refreshNews() {
             // 缓存已过期：继续走正常网络请求
         }
         // 缓存不存在/已过期：正常网络请求
+        if (!newsStill(gen)) return@launch
         _newsLoading.value = true
         _status.value = I18n.t("status.loading_news")
         try {
             val list = withContext(Dispatchers.IO) {
                 core.news().fetch(20).join()
             }
+            if (!newsStill(gen)) return@launch
             transferNewsImageUrls(list)
-            _newsItems.value = list
+            if (!publishNews(gen, list)) return@launch
             fetchNewsCoverImages(list)
             _status.value = if (list.isEmpty()) I18n.t("status.no_news") else I18n.t("status.news_loaded", list.size)
             DataCache.save("news_list", list)
+            if (!newsStill(gen)) DataCache.forget("news_list")
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            _status.value = I18n.t("status.news_load_failed", e.message ?: I18n.t("common.unknown"))
+            if (newsStill(gen)) {
+                _status.value = I18n.t("status.news_load_failed", e.message ?: I18n.t("common.unknown"))
+            }
         } finally {
-            _newsLoading.value = false
+            if (newsStill(gen)) _newsLoading.value = false
         }
     }
 }
@@ -106,6 +161,7 @@ internal fun LauncherViewModel.transferNewsImageUrls(newItems: List<com.pmcl.cor
 @PublishedApi
 internal fun LauncherViewModel.fetchNewsCoverImages(items: List<com.pmcl.core.news.NewsItem>) {
     newsImageJob?.cancel()
+    val gen = newsGeneration.get()
     val toFetch = items.filter { it.getImageUrl().isEmpty() && it.getLink().isNotEmpty() }
     if (toFetch.isEmpty()) return
     newsImageJob = scope.launch {
@@ -120,8 +176,11 @@ internal fun LauncherViewModel.fetchNewsCoverImages(items: List<com.pmcl.core.ne
                             }
                             if (url.isNotEmpty()) {
                                 newsUpdateLock.withLock {
-                                    item.setImageUrl(url)
-                                    _newsItems.value = _newsItems.value.toList()
+                                    synchronized(newsRetainLock) {
+                                        if (gen != newsGeneration.get() || newsRetains == 0) return@withLock
+                                        item.setImageUrl(url)
+                                        _newsItems.value = _newsItems.value.toList()
+                                    }
                                 }
                             }
                         } catch (_: Throwable) {}
@@ -129,7 +188,9 @@ internal fun LauncherViewModel.fetchNewsCoverImages(items: List<com.pmcl.core.ne
                 }
             }
         }
+        if (!newsStill(gen)) return@launch
         DataCache.save("news_list", _newsItems.value)
+        if (!newsStill(gen)) DataCache.forget("news_list")
     }
 }
 
@@ -163,6 +224,7 @@ fun LauncherViewModel.loadArticle(url: String) {
             DataCache.load(cacheKey, object : TypeToken<com.pmcl.core.news.ArticleContent>() {})
         }
         if (cached != null) {
+            if (synchronized(newsRetainLock) { newsRetains == 0 }) return@launch
             _articleContent.value = cached
             _articleError.value = ""
             _articleLoading.value = false
@@ -176,8 +238,13 @@ fun LauncherViewModel.loadArticle(url: String) {
             val content = withContext(Dispatchers.IO) {
                 core.news().fetchArticle(url).join()
             }
+            if (synchronized(newsRetainLock) { newsRetains == 0 }) {
+                DataCache.forget(cacheKey)
+                return@launch
+            }
             _articleContent.value = content
             DataCache.save(cacheKey, content)
+            if (synchronized(newsRetainLock) { newsRetains == 0 }) DataCache.forget(cacheKey)
         } catch (e: Throwable) {
             _articleError.value = "加载文章失败：${e.message}"
         } finally {

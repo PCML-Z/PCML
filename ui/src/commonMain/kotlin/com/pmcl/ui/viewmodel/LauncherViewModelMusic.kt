@@ -9,11 +9,12 @@ import com.pmcl.music.lyrics.LyricsProvider
 import com.pmcl.music.player.PlaybackState
 import com.pmcl.music.source.LocalAudioSource
 import com.pmcl.ui.page.MusicTrack
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.io.File
@@ -32,9 +33,95 @@ private const val MUSIC_HISTORY_LIMIT = 50
 private const val DEFAULT_PLAYLIST_ID = "default"
 internal const val FAVORITES_PLAYLIST_ID = "favorites"
 
-/** 启动时先读完磁盘，再允许保存。否则空的内存列表会盖掉还没读出来的歌单。 */
-private val musicFilesReady = CompletableDeferred<Unit>()
+/**
+ * 歌单在第一次需要时才从磁盘读入。保存必须等这次读完，
+ * 否则空的内存列表会盖掉还没读出来的歌单。
+ */
+private val musicLoadMutex = Mutex()
+private val musicHotLock = Any()
+@Volatile private var musicStateLoaded = false
+private val musicViewers = java.util.concurrent.atomic.AtomicInteger()
+private val musicPins = java.util.concurrent.atomic.AtomicInteger()
 private val blockedMusicFiles = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+private fun LauncherViewModel.musicHeldForPlayback(): Boolean {
+    if (!_musicLoadingUrl.value.isNullOrBlank()) return true
+    return when (_musicPlaybackState.value) {
+        PlaybackState.LOADING, PlaybackState.PLAYING, PlaybackState.PAUSED -> true
+        else -> false
+    }
+}
+
+private fun LauncherViewModel.clearMusicHotFields() {
+    _musicPlaylist.value = emptyList()
+    _musicHistory.value = emptyList()
+    _musicFavorites.value = emptyList()
+    _musicLyrics.value = emptyList()
+    _musicPlaylistIndex.value = emptyList()
+    _musicCurrentIndex.value = -1
+}
+
+/** 打开音乐页时记下还有人在看，并开始读歌单。 */
+fun LauncherViewModel.retainMusic() {
+    synchronized(musicHotLock) { musicViewers.incrementAndGet() }
+    if (!musicStateLoaded) scope.launch { awaitMusicFiles() }
+}
+
+/** 离开音乐页。正在播放时歌单留着，封面由页面自己丢掉。 */
+fun LauncherViewModel.releaseMusic() {
+    synchronized(musicHotLock) {
+        if (musicViewers.decrementAndGet() < 0) musicViewers.set(0)
+    }
+    releaseMusicHotData()
+}
+
+/**
+ * 没人在看、也没在播放时，放掉歌单、历史和歌词。
+ * 音量和循环模式很小，留给播放器继续用。磁盘上的歌单不动。
+ */
+internal fun LauncherViewModel.releaseMusicHotData() {
+    synchronized(musicHotLock) {
+        if (!musicStateLoaded) return
+        if (musicViewers.get() > 0 || musicPins.get() > 0 || musicHeldForPlayback()) return
+        musicStateLoaded = false
+        clearMusicHotFields()
+    }
+}
+
+/**
+ * 磁盘还没读完时先占住数据，读完再改。
+ * 调用方如果已经读完，块会立刻在当前线程执行，这样点击里的保存能在离开页面前拿到快照。
+ */
+private fun LauncherViewModel.whenMusicLoaded(block: () -> Unit) {
+    val ready = synchronized(musicHotLock) {
+        if (musicStateLoaded) true
+        else {
+            musicPins.incrementAndGet()
+            false
+        }
+    }
+    if (ready) {
+        block()
+        return
+    }
+    scope.launch {
+        try {
+            awaitMusicFiles()
+            block()
+        } finally {
+            if (musicPins.get() > 0) musicPins.decrementAndGet()
+            releaseMusicHotData()
+        }
+    }
+}
+
+internal suspend fun LauncherViewModel.awaitMusicFiles() {
+    if (musicStateLoaded) return
+    musicLoadMutex.withLock {
+        if (musicStateLoaded) return
+        loadMusicPersistedState()
+    }
+}
 
 private fun safePlaylistFile(id: String): File? {
     if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}")) || id.contains("..")) return null
@@ -101,6 +188,10 @@ private fun LauncherViewModel.syncOptionalMusicSources() {
 /** 解析 URL / 本地路径并添加到当前播放列表 */
 fun LauncherViewModel.resolveAndAddMusicTrack(url: String) {
     if (url.isBlank()) return
+    if (!musicStateLoaded) {
+        whenMusicLoaded { resolveAndAddMusicTrack(url) }
+        return
+    }
     val trimmed = url.trim()
     val existing = _musicPlaylist.value.indexOfFirst { it.sourceUrl == trimmed }
     if (existing >= 0) {
@@ -139,6 +230,10 @@ fun LauncherViewModel.resolveAndAddMusicTrack(url: String) {
 /** 批量添加本地文件路径 */
 fun LauncherViewModel.addLocalMusicFiles(paths: List<String>) {
     if (paths.isEmpty()) return
+    if (!musicStateLoaded) {
+        whenMusicLoaded { addLocalMusicFiles(paths) }
+        return
+    }
     scope.launch {
         var added = 0
         for (p in paths) {
@@ -189,6 +284,10 @@ fun LauncherViewModel.addLocalMusicFolder(folderPath: String) {
 }
 
 fun LauncherViewModel.playMusicAt(index: Int) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { playMusicAt(index) }
+        return
+    }
     musicPlaybackRetryCount.set(0)
     startMusicAt(index, fresh = false)
 }
@@ -197,6 +296,8 @@ private fun LauncherViewModel.startMusicAt(index: Int, fresh: Boolean) {
     val list = _musicPlaylist.value
     if (index !in list.indices) return
     val track = list[index]
+    // 先标成加载中，离开页面时才知道这首还要接着播，不能把歌单放掉。
+    _musicPlaybackState.value = PlaybackState.LOADING
     _musicCurrentIndex.value = index
     _musicCurrentMs.value = 0L
     _musicDurationMs.value = track.durationMs
@@ -205,7 +306,6 @@ private fun LauncherViewModel.startMusicAt(index: Int, fresh: Boolean) {
     _musicVideoHeaders.value = emptyMap()
     musicPlayJob?.cancel()
     musicPlayJob = scope.launch {
-        _musicPlaybackState.value = PlaybackState.LOADING
         try {
             val info = withContext(Dispatchers.IO) {
                 syncOptionalMusicSources()
@@ -336,6 +436,10 @@ fun LauncherViewModel.playPreviousMusic() {
 fun LauncherViewModel.seekMusicTo(ms: Long) { musicPlayer.seekTo(ms) }
 
 fun LauncherViewModel.setMusicVolume(v: Int) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { setMusicVolume(v) }
+        return
+    }
     val normalized = v.coerceIn(0, 100)
     if (normalized > 0) {
         _musicVolume.value = normalized
@@ -352,6 +456,10 @@ fun LauncherViewModel.setMusicVolume(v: Int) {
 }
 
 fun LauncherViewModel.toggleMusicMute() {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { toggleMusicMute() }
+        return
+    }
     if (_musicMuted.value) {
         val restore = _musicVolumeBeforeMute.value.coerceIn(1, 100)
         _musicMuted.value = false
@@ -367,16 +475,28 @@ fun LauncherViewModel.toggleMusicMute() {
 }
 
 fun LauncherViewModel.cycleMusicRepeatMode() {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { cycleMusicRepeatMode() }
+        return
+    }
     _musicRepeatMode.value = (_musicRepeatMode.value + 1) % 3
     persistMusicPrefs()
 }
 
 fun LauncherViewModel.toggleMusicShuffle() {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { toggleMusicShuffle() }
+        return
+    }
     _musicShuffle.value = !_musicShuffle.value
     persistMusicPrefs()
 }
 
 fun LauncherViewModel.removeMusicTrack(index: Int) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { removeMusicTrack(index) }
+        return
+    }
     var removed = false
     _musicPlaylist.update { list ->
         if (index !in list.indices) return@update list
@@ -397,6 +517,10 @@ fun LauncherViewModel.removeMusicTrack(index: Int) {
 }
 
 fun LauncherViewModel.clearMusicPlaylist() {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { clearMusicPlaylist() }
+        return
+    }
     stopMusic()
     _musicPlaylist.value = emptyList()
     _musicCurrentIndex.value = -1
@@ -420,6 +544,10 @@ fun LauncherViewModel.openMusicSourceUrl(url: String) {
 }
 
 fun LauncherViewModel.playMusicFromHistory(track: MusicTrack) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { playMusicFromHistory(track) }
+        return
+    }
     val existing = _musicPlaylist.value.indexOfFirst { it.sourceUrl == track.sourceUrl }
     if (existing >= 0) {
         playMusicAt(existing)
@@ -431,6 +559,10 @@ fun LauncherViewModel.playMusicFromHistory(track: MusicTrack) {
 }
 
 fun LauncherViewModel.removeMusicHistoryAt(index: Int) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { removeMusicHistoryAt(index) }
+        return
+    }
     _musicHistory.update { list ->
         if (index !in list.indices) list
         else list.toMutableList().apply { removeAt(index) }
@@ -439,6 +571,10 @@ fun LauncherViewModel.removeMusicHistoryAt(index: Int) {
 }
 
 fun LauncherViewModel.clearMusicHistory() {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { clearMusicHistory() }
+        return
+    }
     _musicHistory.value = emptyList()
     persistMusicHistory()
 }
@@ -446,6 +582,10 @@ fun LauncherViewModel.clearMusicHistory() {
 /** 把一首曲子放进或移出收藏组。当前正在听别的列表时，不会把播放切走。 */
 fun LauncherViewModel.toggleMusicFavorite(track: MusicTrack) {
     if (track.sourceUrl.isBlank()) return
+    if (!musicStateLoaded) {
+        whenMusicLoaded { toggleMusicFavorite(track) }
+        return
+    }
     if (_musicActivePlaylistId.value == FAVORITES_PLAYLIST_ID) {
         val idx = _musicPlaylist.value.indexOfFirst { it.sourceUrl == track.sourceUrl }
         if (idx >= 0) removeMusicTrack(idx) else {
@@ -471,6 +611,10 @@ fun LauncherViewModel.toggleMusicFavorite(track: MusicTrack) {
 
 /** 播放收藏组里的一首。如果当前队列不是收藏，就先把队列换成收藏组。 */
 fun LauncherViewModel.playMusicFavoriteAt(index: Int) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { playMusicFavoriteAt(index) }
+        return
+    }
     val list = _musicFavorites.value
     if (index !in list.indices) return
     if (_musicActivePlaylistId.value != FAVORITES_PLAYLIST_ID) {
@@ -495,13 +639,17 @@ fun LauncherViewModel.playMusicFavoriteAt(index: Int) {
 }
 
 fun LauncherViewModel.clearMusicFavorites() {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { clearMusicFavorites() }
+        return
+    }
     if (_musicActivePlaylistId.value == FAVORITES_PLAYLIST_ID) {
         clearMusicPlaylist()
         return
     }
     _musicFavorites.value = emptyList()
     scope.launch {
-        musicFilesReady.await()
+        awaitMusicFiles()
         try {
             withContext(Dispatchers.IO) { writePlaylist(FAVORITES_PLAYLIST_ID, emptyList()) }
         } catch (t: Throwable) {
@@ -524,19 +672,27 @@ fun LauncherViewModel.clearMusicCache() {
 // ===== 多播放列表 =====
 
 fun LauncherViewModel.createMusicPlaylist(name: String) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { createMusicPlaylist(name) }
+        return
+    }
     val n = name.trim().ifBlank { I18n.t("music.playlist_untitled") }
     val id = UUID.randomUUID().toString().take(8)
     val meta = MusicPlaylistMeta(id = id, name = n)
     _musicPlaylistIndex.update { it + meta }
     persistMusicPlaylistIndex()
     scope.launch {
-        musicFilesReady.await()
+        awaitMusicFiles()
         withContext(Dispatchers.IO) { writePlaylist(id, emptyList()) }
     }
     switchMusicPlaylist(id)
 }
 
 fun LauncherViewModel.renameMusicPlaylist(id: String, name: String) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { renameMusicPlaylist(id, name) }
+        return
+    }
     if (id == FAVORITES_PLAYLIST_ID) return
     val n = name.trim()
     if (n.isEmpty()) return
@@ -547,6 +703,10 @@ fun LauncherViewModel.renameMusicPlaylist(id: String, name: String) {
 }
 
 fun LauncherViewModel.deleteMusicPlaylist(id: String) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { deleteMusicPlaylist(id) }
+        return
+    }
     if (id == FAVORITES_PLAYLIST_ID) {
         _status.value = I18n.t("music.favorites_keep")
         return
@@ -558,7 +718,7 @@ fun LauncherViewModel.deleteMusicPlaylist(id: String) {
     _musicPlaylistIndex.update { it.filterNot { p -> p.id == id } }
     persistMusicPlaylistIndex()
     scope.launch {
-        musicFilesReady.await()
+        awaitMusicFiles()
         withContext(Dispatchers.IO) { playlistFile(id)?.delete() }
     }
     if (_musicActivePlaylistId.value == id) {
@@ -568,11 +728,15 @@ fun LauncherViewModel.deleteMusicPlaylist(id: String) {
 }
 
 fun LauncherViewModel.switchMusicPlaylist(id: String) {
+    if (!musicStateLoaded) {
+        whenMusicLoaded { switchMusicPlaylist(id) }
+        return
+    }
     if (id == _musicActivePlaylistId.value) return
     val leaving = _musicActivePlaylistId.value
     val snapshot = _musicPlaylist.value
     scope.launch {
-        musicFilesReady.await()
+        awaitMusicFiles()
         try {
             val file = safePlaylistFile(leaving)
             if (file != null && file.absolutePath in blockedMusicFiles) return@launch
@@ -592,6 +756,7 @@ fun LauncherViewModel.switchMusicPlaylist(id: String) {
             val list = withContext(Dispatchers.IO) { readPlaylist(id) }
             // H46: 丢弃过期加载结果
             if (gen != musicPlaylistLoadGen.get() || id != _musicActivePlaylistId.value) return@launch
+            if (musicViewers.get() == 0 && musicPins.get() == 0 && !musicHeldForPlayback()) return@launch
             _musicPlaylist.value = list
             if (id == FAVORITES_PLAYLIST_ID) _musicFavorites.value = list
         } catch (t: Throwable) {
@@ -681,45 +846,55 @@ internal fun LauncherViewModel.recordMusicHistory(track: MusicTrack) {
 
 @PublishedApi
 internal fun LauncherViewModel.persistMusicPlaylist() {
-    scope.launch {
-        musicFilesReady.await()
-        persistMusicPlaylistSync()
-    }
-}
-
-private fun LauncherViewModel.persistMusicPlaylistSync() {
-    try {
-        val id = _musicActivePlaylistId.value.ifBlank { DEFAULT_PLAYLIST_ID }
-        val file = safePlaylistFile(id)
-        if (file != null && file.absolutePath in blockedMusicFiles) {
-            System.err.println("[VM] 播放列表无法解析，拒绝覆盖: ${file.name}")
-            return
+    val snap = synchronized(musicHotLock) {
+        if (!musicStateLoaded) null
+        else {
+            val id = _musicActivePlaylistId.value.ifBlank { DEFAULT_PLAYLIST_ID }
+            if (id == FAVORITES_PLAYLIST_ID) _musicFavorites.value = _musicPlaylist.value
+            id to _musicPlaylist.value.toList()
         }
-        writePlaylist(id, _musicPlaylist.value)
-        if (id == FAVORITES_PLAYLIST_ID) _musicFavorites.value = _musicPlaylist.value
-        val legacy = File(musicDir(), "playlist.json")
-        writeMusicFile(legacy, gson.toJson(_musicPlaylist.value))
-    } catch (t: Throwable) {
-        System.err.println("[VM] 保存音乐播放列表失败: ${t.message}")
-        _status.value = I18n.t(
-            "music.playlist_save_failed", t.message ?: I18n.t("common.unknown")
-        )
+    }
+    if (snap == null) {
+        whenMusicLoaded { persistMusicPlaylist() }
+        return
+    }
+    val (id, tracks) = snap
+    scope.launch(Dispatchers.IO) {
+        try {
+            val file = safePlaylistFile(id)
+            if (file != null && file.absolutePath in blockedMusicFiles) {
+                System.err.println("[VM] 播放列表无法解析，拒绝覆盖: ${file.name}")
+                return@launch
+            }
+            writePlaylist(id, tracks)
+            val legacy = File(musicDir(), "playlist.json")
+            writeMusicFile(legacy, gson.toJson(tracks))
+        } catch (t: Throwable) {
+            System.err.println("[VM] 保存音乐播放列表失败: ${t.message}")
+            _status.value = I18n.t(
+                "music.playlist_save_failed", t.message ?: I18n.t("common.unknown")
+            )
+        }
     }
 }
 
 @PublishedApi
 internal fun LauncherViewModel.persistMusicPlaylistIndex() {
-    scope.launch {
-        musicFilesReady.await()
+    val snap = synchronized(musicHotLock) {
+        if (!musicStateLoaded) null
+        else MusicPlaylistIndex(
+            activeId = _musicActivePlaylistId.value,
+            playlists = _musicPlaylistIndex.value.toList()
+        )
+    }
+    if (snap == null) {
+        whenMusicLoaded { persistMusicPlaylistIndex() }
+        return
+    }
+    scope.launch(Dispatchers.IO) {
         try {
-            withContext(Dispatchers.IO) {
-                val file = File(playlistsDir(), "index.json")
-                val index = MusicPlaylistIndex(
-                    activeId = _musicActivePlaylistId.value,
-                    playlists = _musicPlaylistIndex.value
-                )
-                writeMusicFile(file, gson.toJson(index))
-            }
+            val file = File(playlistsDir(), "index.json")
+            writeMusicFile(file, gson.toJson(snap))
         } catch (t: Throwable) {
             System.err.println("[VM] 保存播放列表索引失败: ${t.message}")
         }
@@ -728,21 +903,25 @@ internal fun LauncherViewModel.persistMusicPlaylistIndex() {
 
 @PublishedApi
 internal fun LauncherViewModel.persistMusicPrefs() {
-    scope.launch {
-        musicFilesReady.await()
+    val prefs = synchronized(musicHotLock) {
+        if (!musicStateLoaded) null
+        else MusicPrefs(
+            volume = _musicVolume.value,
+            muted = _musicMuted.value,
+            volumeBeforeMute = _musicVolumeBeforeMute.value,
+            repeatMode = _musicRepeatMode.value,
+            shuffle = _musicShuffle.value,
+            activePlaylistId = _musicActivePlaylistId.value
+        )
+    }
+    if (prefs == null) {
+        whenMusicLoaded { persistMusicPrefs() }
+        return
+    }
+    scope.launch(Dispatchers.IO) {
         try {
-            withContext(Dispatchers.IO) {
-                val file = File(musicDir(), "prefs.json")
-                val prefs = MusicPrefs(
-                    volume = _musicVolume.value,
-                    muted = _musicMuted.value,
-                    volumeBeforeMute = _musicVolumeBeforeMute.value,
-                    repeatMode = _musicRepeatMode.value,
-                    shuffle = _musicShuffle.value,
-                    activePlaylistId = _musicActivePlaylistId.value
-                )
-                writeMusicFile(file, gson.toJson(prefs))
-            }
+            val file = File(musicDir(), "prefs.json")
+            writeMusicFile(file, gson.toJson(prefs))
         } catch (t: Throwable) {
             System.err.println("[VM] 保存音乐偏好失败: ${t.message}")
         }
@@ -751,23 +930,25 @@ internal fun LauncherViewModel.persistMusicPrefs() {
 
 @PublishedApi
 internal fun LauncherViewModel.persistMusicHistory() {
-    scope.launch {
-        musicFilesReady.await()
+    val history = synchronized(musicHotLock) {
+        if (!musicStateLoaded) null else _musicHistory.value.toList()
+    }
+    if (history == null) {
+        whenMusicLoaded { persistMusicHistory() }
+        return
+    }
+    scope.launch(Dispatchers.IO) {
         try {
-            withContext(Dispatchers.IO) {
-                val file = File(musicDir(), "history.json")
-                writeMusicFile(file, gson.toJson(_musicHistory.value))
-            }
+            val file = File(musicDir(), "history.json")
+            writeMusicFile(file, gson.toJson(history))
         } catch (t: Throwable) {
             System.err.println("[VM] 保存音乐历史失败: ${t.message}")
         }
     }
 }
 
-@PublishedApi
-internal fun LauncherViewModel.loadMusicPersistedState() {
-    scope.launch {
-        try {
+private suspend fun LauncherViewModel.loadMusicPersistedState() {
+    try {
             withContext(Dispatchers.IO) {
                 musicDir().mkdirs()
                 playlistsDir().mkdirs()
@@ -868,9 +1049,16 @@ internal fun LauncherViewModel.loadMusicPersistedState() {
             System.err.println("[VM] 加载音乐持久化数据失败: ${t.message}")
             _status.value = I18n.t("music.playlist_load_failed", t.message ?: I18n.t("common.unknown"))
         } finally {
-            if (!musicFilesReady.isCompleted) musicFilesReady.complete(Unit)
+            synchronized(musicHotLock) {
+                val keep = musicViewers.get() > 0 || musicPins.get() > 0 || musicHeldForPlayback()
+                if (keep) {
+                    musicStateLoaded = true
+                } else {
+                    musicStateLoaded = false
+                    clearMusicHotFields()
+                }
+            }
         }
-    }
 }
 
 val LauncherViewModel.currentMusicTrack: MusicTrack?
@@ -930,6 +1118,14 @@ internal fun sharedMusicTrack(track: com.pmcl.core.friend.FriendProtocol.TrackSh
 
 fun LauncherViewModel.addSharedMusicTracks(tracks: List<MusicTrack>): Int {
     if (tracks.isEmpty()) return 0
+    if (!musicStateLoaded) {
+        whenMusicLoaded {
+            val added = addSharedMusicTracks(tracks)
+            _status.value = if (added == 0) I18n.t("friend.track.already")
+                else I18n.t("friend.track.added", added)
+        }
+        return -1
+    }
     var added = 0
     _musicPlaylist.update { current ->
         val next = current.toMutableList()
@@ -947,6 +1143,10 @@ fun LauncherViewModel.addSharedMusicTracks(tracks: List<MusicTrack>): Int {
 
 fun LauncherViewModel.playSharedMusic(tracks: List<MusicTrack>) {
     if (tracks.isEmpty()) return
+    if (!musicStateLoaded) {
+        whenMusicLoaded { playSharedMusic(tracks) }
+        return
+    }
     addSharedMusicTracks(tracks)
     val idx = _musicPlaylist.value.indexOfFirst { it.sourceUrl == tracks.first().sourceUrl }
     if (idx >= 0) playMusicAt(idx)
@@ -957,12 +1157,25 @@ fun LauncherViewModel.saveSharedPlaylist(name: String, tracks: List<MusicTrack>)
     val title = name.trim().ifBlank { tracks.first().title.ifBlank { I18n.t("music.playlist_untitled") } }
     val id = UUID.randomUUID().toString().take(8)
     scope.launch {
-        musicFilesReady.await()
-        withContext(Dispatchers.IO) { writePlaylist(id, tracks) }
-        _musicPlaylistIndex.update { it + MusicPlaylistMeta(id = id, name = title) }
-        persistMusicPlaylistIndex()
-        switchMusicPlaylist(id)
-        _status.value = I18n.t("friend.track.saved", title)
+        // 整段保存都占着歌单，避免读完又被清掉后把索引写成只剩这一份。
+        val pinnedHere = synchronized(musicHotLock) {
+            if (musicStateLoaded) false
+            else {
+                musicPins.incrementAndGet()
+                true
+            }
+        }
+        try {
+            awaitMusicFiles()
+            withContext(Dispatchers.IO) { writePlaylist(id, tracks) }
+            _musicPlaylistIndex.update { it + MusicPlaylistMeta(id = id, name = title) }
+            persistMusicPlaylistIndex()
+            switchMusicPlaylist(id)
+            _status.value = I18n.t("friend.track.saved", title)
+        } finally {
+            if (pinnedHere && musicPins.get() > 0) musicPins.decrementAndGet()
+            releaseMusicHotData()
+        }
     }
 }
 

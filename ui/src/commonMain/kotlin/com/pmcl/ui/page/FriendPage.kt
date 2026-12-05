@@ -528,8 +528,10 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
                                     "play" -> vm.playSharedMusic(tracks)
                                     "add" -> {
                                         val added = vm.addSharedMusicTracks(tracks)
-                                        vm._status.value = if (added == 0) I18n.t("friend.track.already")
-                                        else I18n.t("friend.track.added", added)
+                                        if (added >= 0) {
+                                            vm._status.value = if (added == 0) I18n.t("friend.track.already")
+                                            else I18n.t("friend.track.added", added)
+                                        }
                                     }
                                     else -> vm.saveSharedPlaylist(share.playlist ?: "", tracks)
                                 }

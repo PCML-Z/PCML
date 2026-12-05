@@ -31,6 +31,8 @@ import com.pmcl.ui.theme.newsPixelFamily
 import com.pmcl.ui.theme.withFamily
 import com.pmcl.ui.viewmodel.LauncherViewModel
 import com.pmcl.ui.viewmodel.refreshNews
+import com.pmcl.ui.viewmodel.releaseNews
+import com.pmcl.ui.viewmodel.retainNews
 import com.pmcl.ui.viewmodel.loadArticle
 import com.pmcl.ui.viewmodel.clearArticle
 import com.pmcl.ui.viewmodel.openNewsLink
@@ -95,8 +97,12 @@ private fun NewsPageContent(vm: LauncherViewModel) {
         return 0L
     }
 
-    LaunchedEffect(Unit) {
-        if (news.isEmpty()) vm.refreshNews()
+    DisposableEffect(Unit) {
+        vm.retainNews()
+        onDispose {
+            newsImageCache.clear()
+            vm.releaseNews()
+        }
     }
 
     // 文章详情视图优先显示

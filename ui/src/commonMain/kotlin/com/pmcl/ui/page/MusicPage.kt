@@ -71,6 +71,14 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
     val activePlaylistId by vm.musicActivePlaylistId.collectAsState()
     val favorites by vm.musicFavorites.collectAsState()
 
+    DisposableEffect(Unit) {
+        vm.retainMusic()
+        onDispose {
+            musicImageCache.clear()
+            vm.releaseMusic()
+        }
+    }
+
     var inputUrl by remember { mutableStateOf("") }
     var showClearDialog by remember { mutableStateOf(false) }
     var showClearFavorites by remember { mutableStateOf(false) }

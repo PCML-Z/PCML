@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,7 +69,8 @@ import com.pmcl.ui.navigation.NavDestination
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.navigation.SecondarySection
 import com.pmcl.ui.viewmodel.LauncherViewModel
-import com.pmcl.ui.viewmodel.refreshNews
+import com.pmcl.ui.viewmodel.releaseNews
+import com.pmcl.ui.viewmodel.retainNews
 import com.pmcl.ui.widget.pmclVerticalScroll
 
 internal val PortraitInk = Color(0xFF1C1C1E)
@@ -124,7 +126,10 @@ internal fun PortraitResourceHub(
     val news by vm.newsItems.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var hero by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { vm.refreshNews() }
+    DisposableEffect(Unit) {
+        vm.retainNews()
+        onDispose { vm.releaseNews() }
+    }
     val feature = news.getOrNull(hero.coerceIn(0, (news.size - 1).coerceAtLeast(0)))
     Column(Modifier.fillMaxSize().pmclVerticalScroll(rememberScrollState())) {
         PortraitHubHeader(title, onBack, menu, { menu = it }, onSearch, onOpen)

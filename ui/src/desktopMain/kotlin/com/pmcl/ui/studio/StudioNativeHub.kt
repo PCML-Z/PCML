@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -147,6 +148,10 @@ import com.pmcl.ui.viewmodel.refreshConfigFiles
 import com.pmcl.ui.viewmodel.refreshDatapacks
 import com.pmcl.ui.viewmodel.refreshInstalledMods
 import com.pmcl.ui.viewmodel.refreshNews
+import com.pmcl.ui.viewmodel.releaseMarket
+import com.pmcl.ui.viewmodel.releaseNews
+import com.pmcl.ui.viewmodel.retainMarket
+import com.pmcl.ui.viewmodel.retainNews
 import com.pmcl.ui.viewmodel.refreshOfflineSkins
 import com.pmcl.ui.viewmodel.refreshProjections
 import com.pmcl.ui.viewmodel.refreshResourcePacks
@@ -315,6 +320,10 @@ private fun MarketSection(ctx: ModuleCtx) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val filters = remember(selectedVersion) { vm.resolveMarketFilters() }
     var compatible by rememberSaveable { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        vm.retainMarket()
+        onDispose { vm.releaseMarket() }
+    }
     fun search(reset: Boolean = true) {
         if (reset) page = 0
         vm.searchMods(
@@ -1283,7 +1292,10 @@ internal fun NewsModule(ctx: ModuleCtx) {
     val article by vm.articleContent.collectAsState()
     val articleLoading by vm.articleLoading.collectAsState()
     val articleError by vm.articleError.collectAsState()
-    LaunchedEffect(Unit) { if (items.isEmpty()) vm.refreshNews() }
+    DisposableEffect(Unit) {
+        vm.retainNews()
+        onDispose { vm.releaseNews() }
+    }
     var selectedLink by rememberSaveable { mutableStateOf<String?>(null) }
     var category by rememberSaveable { mutableStateOf("") }
     val categories = items.mapNotNull { it.category?.takeIf { c -> c.isNotBlank() } }.distinct().take(8)

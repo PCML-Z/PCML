@@ -153,6 +153,15 @@ public final class DataCache {
         return System.currentTimeMillis() - savedAt > ttlMillis;
     }
 
+    /**
+     * 只丢掉堆里的副本。磁盘文件留着，下次打开该页再读。
+     * 页面热加载离开时用，避免把还没看的列表一直留在内存里。
+     */
+    public static void forget(String key) {
+        if (key == null || key.isBlank()) return;
+        memCache.remove(key);
+    }
+
     public static void remove(String key) {
         memCache.remove(key);
         try {

@@ -37,6 +37,50 @@ import kotlin.coroutines.resume
 
 // ============ 模组市场 ============
 
+private val marketRetainLock = Any()
+private var marketRetains = 0
+
+/** 打开模组市场时记下观看者。搜索本身仍由页面发起。 */
+fun LauncherViewModel.retainMarket() {
+    synchronized(marketRetainLock) { marketRetains++ }
+}
+
+/**
+ * 最后一个市场页面离开时丢掉搜索结果、详情和封面列表。
+ * 正在进行的下载队列不动，已安装模组扫描也不动。
+ */
+fun LauncherViewModel.releaseMarket() {
+    val last = synchronized(marketRetainLock) {
+        if (marketRetains > 0) marketRetains--
+        marketRetains == 0
+    }
+    if (!last) return
+    marketSearchSeq.incrementAndGet()
+    marketFilesSeq.incrementAndGet()
+    marketSearchJob?.cancel()
+    marketFilesJob?.cancel()
+    mcmodOpenJob?.cancel()
+    marketSearchJob = null
+    marketFilesJob = null
+    mcmodOpenJob = null
+    _marketResults.value = emptyList()
+    _marketTotal.value = 0
+    _mcmodResults.value = emptyList()
+    _mcmodPageCount.value = 0
+    _mcmodChoices.value = null
+    _mcmodOpeningId.value = null
+    _popularMods.value = emptyList()
+    _categoryResults.value = emptyList()
+    _selectedCategory.value = ""
+    _detailProject.value = null
+    _currentModFiles.value = emptyList()
+    _marketLoading.value = false
+    _marketFilesLoading.value = false
+    _marketFilesError.value = null
+    _popularLoading.value = false
+    _categoryLoading.value = false
+}
+
 fun LauncherViewModel.searchMods(
     query: String,
     gameVersion: String? = null,

@@ -2224,8 +2224,11 @@ class LauncherViewModel {
                     _status.value = I18n.t("music.retry_ok")
                 }
                 if (state == PlaybackState.ENDED) {
-                    // 自动播放下一曲
+                    // 自动播放下一曲。下一首会先把状态改成 LOADING，下面才不会把歌单放掉。
                     playNextMusic()
+                }
+                if (state == PlaybackState.IDLE || state == PlaybackState.STOPPED || state == PlaybackState.ENDED) {
+                    releaseMusicHotData()
                 }
             }
             override fun onProgress(currentMs: Long, durationMs: Long) {
@@ -2242,14 +2245,13 @@ class LauncherViewModel {
                 _musicVideoUrl.value = ""
                 _musicVideoHeaders.value = emptyMap()
                 _status.value = I18n.t("music.error_play", message)
+                releaseMusicHotData()
             }
             override fun onTrackEnded() {}
         }
         musicPlayer.addListener(mListener)
         musicListener = mListener
-
-        // 加载播放列表 / 偏好 / 历史
-        loadMusicPersistedState()
+        // 歌单、历史和封面在打开音乐页时再读，离开且没在播放时放掉。
     }
 
     /** 扫描本地已安装版本（详细信息），自动检测 .pmcl/versions + 系统默认 Minecraft 目录，带进度回调 */

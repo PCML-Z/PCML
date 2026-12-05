@@ -72,6 +72,8 @@ import com.pmcl.ui.animation.MotionTokens
 import com.pmcl.ui.theme.glassContainerColor
 import com.pmcl.ui.theme.glassSurfaceVariantColor
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.viewmodel.releaseMarket
+import com.pmcl.ui.viewmodel.retainMarket
 import com.pmcl.ui.viewmodel.searchMods
 import com.pmcl.ui.viewmodel.searchMcmod
 import com.pmcl.ui.viewmodel.openModDetail
@@ -122,6 +124,14 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
 
     val knownVersions = remember(localVersionInfos) { vm.knownMarketGameVersions() }
     val seeded = remember { vm.resolveMarketFilters() }
+
+    DisposableEffect(Unit) {
+        vm.retainMarket()
+        onDispose {
+            modImageCache.clear()
+            vm.releaseMarket()
+        }
+    }
 
     var query by remember { mutableStateOf("") }
     var gameVersion by remember { mutableStateOf(seeded.gameVersion) }
