@@ -8,7 +8,7 @@
   <img src="repo-stats.png" alt="PMCL repo stats">
 </p>
 
-**PMCL** (Personal Minecraft Custom Launcher) is a cross-platform Minecraft launcher built with Compose Desktop, using the Material 3 design language.
+**PMCL** (Proxima ML) is a cross-platform Minecraft launcher built with Compose Desktop, using the Material 3 design language.
 
 ## PMCL runs across many platforms. It supports the three common operating systems, Windows, Linux, and macOS, and CPU architectures including x86, ARM, RISC-V, and LoongArch. You can use PMCL to play Minecraft easily on these platforms.
 
