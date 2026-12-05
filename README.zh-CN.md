@@ -33,7 +33,7 @@
         <br>
       </td>
       <td> 支持</td>
-      <td> 理论支持（macOS15以上）</td>
+      <td>/</td>
     </tr>
     <tr>
       <td>x86</td>
