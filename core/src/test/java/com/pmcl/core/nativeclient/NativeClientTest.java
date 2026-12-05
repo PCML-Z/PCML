@@ -281,6 +281,17 @@ class NativeClientTest {
     }
 
     @Test
+    void corruptToolchainFileIsNotReplaced() throws Exception {
+        NativeClientCompiler.save(dir, "CARGO", "/usr/bin/cargo");
+        Path file = dir.resolve("native-clients").resolve("compile-runtime.json");
+        String broken = "{";
+        Files.writeString(file, broken);
+        assertThrows(IOException.class, () -> NativeClientCompiler.save(dir, "GCC", "/usr/bin/gcc"));
+        assertEquals(broken, Files.readString(file));
+        assertEquals("", NativeClientCompiler.saved(dir, NativeClientCatalog.BuildTool.CARGO));
+    }
+
+    @Test
     void communityClientBecomesOneInstance() throws Exception {
         com.pmcl.core.instance.InstanceManager manager =
                 new com.pmcl.core.instance.InstanceManager(new com.pmcl.core.LauncherConfig(dir));

@@ -477,11 +477,16 @@ public final class FriendStore {
 
     /** 添加一条消息 */
     public synchronized void addMessage(String peerIdentity, String msgId, String text, long timestamp, boolean fromMe) {
-        addMessage(peerIdentity, msgId, text, timestamp, fromMe, null, null);
+        addMessage(peerIdentity, msgId, text, timestamp, fromMe, null, null, null);
     }
 
     public synchronized void addMessage(String peerIdentity, String msgId, String text, long timestamp,
                                         boolean fromMe, String sender, String senderName) {
+        addMessage(peerIdentity, msgId, text, timestamp, fromMe, sender, senderName, null);
+    }
+
+    public synchronized void addMessage(String peerIdentity, String msgId, String text, long timestamp,
+                                        boolean fromMe, String sender, String senderName, String trackJson) {
         StoredMessage msg = new StoredMessage();
         msg.id = msgId;
         msg.text = text;
@@ -489,6 +494,7 @@ public final class FriendStore {
         msg.fromMe = fromMe;
         msg.sender = sender;
         msg.senderName = senderName;
+        msg.track = trackJson;
 
         List<StoredMessage> msgs = conversations.computeIfAbsent(peerIdentity, k -> new CopyOnWriteArrayList<>());
 
@@ -536,9 +542,11 @@ public final class FriendStore {
         public String text;
         public long timestamp;
         public boolean fromMe;
-        /** 聊天组里的发送者身份。一对一消息为空。 */
+        /** 一对一消息为空。聊天组里是发送者身份。 */
         public String sender;
         public String senderName;
+        /** 送曲卡片的 JSON。普通文字消息为空。 */
+        public String track;
     }
 
     /** 聊天组。成员是好友身份 ID，包含自己。 */

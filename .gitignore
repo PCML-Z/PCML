@@ -70,6 +70,9 @@ ui/build/compose/binaries/main/main/runtime/
 # AI memory
 .workbuddy/
 
+# PMCL-XL 是单独的仓库，不并进这个提交
+/PMCL-XL/
+
 # Android keystore
 pcmlAndroid/app/pmcl.keystore
 *.keystore

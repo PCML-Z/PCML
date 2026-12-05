@@ -46,10 +46,14 @@ import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.viewmodel.addSharedMusicTracks
 import com.pmcl.ui.viewmodel.dismissNeighborPlan
 import com.pmcl.ui.viewmodel.joinFriendMultiplayer
 import com.pmcl.ui.viewmodel.neighborAccept
 import com.pmcl.ui.viewmodel.neighborInstall
+import com.pmcl.ui.viewmodel.playSharedMusic
+import com.pmcl.ui.viewmodel.saveSharedPlaylist
+import com.pmcl.ui.viewmodel.sharedMusicTrack
 import com.pmcl.ui.widget.IdentityCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -517,6 +521,18 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
                                 friendManager.removeFriend(activeFriendId)
                                 selectedFriendId = null
                                 refresh()
+                            },
+                            onTrack = { share, action ->
+                                val tracks = share.tracks.map { sharedMusicTrack(it) }
+                                when (action) {
+                                    "play" -> vm.playSharedMusic(tracks)
+                                    "add" -> {
+                                        val added = vm.addSharedMusicTracks(tracks)
+                                        vm._status.value = if (added == 0) I18n.t("friend.track.already")
+                                        else I18n.t("friend.track.added", added)
+                                    }
+                                    else -> vm.saveSharedPlaylist(share.playlist ?: "", tracks)
+                                }
                             },
                             onVideoCall = {
                                 // 发起视频通话
@@ -1136,6 +1152,7 @@ private fun ChatView(
     onSend: () -> Unit,
     onDeleteFriend: () -> Unit,
     onVideoCall: () -> Unit = {},
+    onTrack: (com.pmcl.core.friend.FriendProtocol.TrackShare, String) -> Unit = { _, _ -> },
     statusText: String? = null,
     showVideo: Boolean = true,
     deleteDescription: String = I18n.t("friend.remove_friend"),
@@ -1210,9 +1227,11 @@ private fun ChatView(
             items(messages.toList(), key = { it.id }) { msg ->
                 MessageBubble(
                     text = msg.text,
+                    trackJson = msg.track,
                     time = timeFormat.format(Date(msg.timestamp)),
                     fromMe = msg.fromMe,
                     sender = senderName(msg),
+                    onTrack = onTrack,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(250, easing = FastOutSlowInEasing),
                         placementSpec = spring(
@@ -1312,8 +1331,19 @@ private fun MessageBubble(
     time: String,
     fromMe: Boolean,
     sender: String? = null,
+    trackJson: String? = null,
+    onTrack: (com.pmcl.core.friend.FriendProtocol.TrackShare, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val share = remember(trackJson) {
+        if (trackJson.isNullOrBlank()) null
+        else try {
+            com.pmcl.core.friend.FriendProtocol.TrackShare.sanitize(
+                com.pmcl.core.friend.FriendProtocol.TrackShare.fromJson(trackJson))
+        } catch (_: Throwable) {
+            null
+        }
+    }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start
@@ -1335,7 +1365,13 @@ private fun MessageBubble(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
                 }
-                Text(text, style = MaterialTheme.typography.bodyMedium)
+                if (share != null) {
+                    TrackShareCard(share, onTrack)
+                } else if (!trackJson.isNullOrBlank()) {
+                    Text(I18n.t("friend.track.unplayable"), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     time,
@@ -1344,6 +1380,45 @@ private fun MessageBubble(
                     modifier = Modifier.align(Alignment.End)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TrackShareCard(
+    share: com.pmcl.core.friend.FriendProtocol.TrackShare,
+    onTrack: (com.pmcl.core.friend.FriendProtocol.TrackShare, String) -> Unit
+) {
+    val title = share.playlist?.takeIf { it.isNotBlank() } ?: share.tracks.firstOrNull()?.title.orEmpty()
+    val count = share.tracks?.size ?: 0
+    Column {
+        Text(I18n.t("friend.track.send"), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(2.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!share.playlist.isNullOrBlank()) {
+            Text(I18n.t("music.track_count", count), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val one = share.tracks.firstOrNull()
+            if (one != null) {
+                Text(
+                    listOf(one.uploader, one.sourceType).filter { !it.isNullOrBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (share.omitted > 0) {
+            Text(I18n.t("friend.track.omitted", share.omitted), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row {
+            TextButton(onClick = { onTrack(share, "play") }) { Text(I18n.t("friend.track.play")) }
+            TextButton(onClick = { onTrack(share, "add") }) { Text(I18n.t("friend.track.add")) }
+            TextButton(onClick = { onTrack(share, "save") }) { Text(I18n.t("friend.track.save")) }
         }
     }
 }

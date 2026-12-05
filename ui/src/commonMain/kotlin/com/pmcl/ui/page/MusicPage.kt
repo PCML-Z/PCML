@@ -79,6 +79,7 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var playlistMenuExpanded by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf<MusicShare?>(null) }
 
     val sectionTitleKey = when (sectionId) {
         "playlist" -> "music.playlist"
@@ -104,6 +105,14 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
                         color = MaterialTheme.colorScheme.outline
                     )
                     if (playlist.isNotEmpty()) {
+                        TextButton(onClick = {
+                            val current = playlistIndex.firstOrNull { it.id == activePlaylistId }
+                            share = MusicShare(current?.let { musicPlaylistName(it) }.orEmpty(), playlist)
+                        }) {
+                            Icon(Icons.Filled.Share, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(I18n.t("friend.track.send_playlist"))
+                        }
                         TextButton(onClick = { showClearDialog = true }) {
                             Icon(Icons.Filled.DeleteSweep, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -175,6 +184,7 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
                                 isPlaying = index == currentIndex && state == PlaybackState.PLAYING,
                                 onPlay = { vm.playOrToggleMusicAt(index) },
                                 onRemove = { removeIndex = index },
+                                onSend = { share = MusicShare("", listOf(track)) },
                                 vm = vm
                             )
                         }
@@ -196,6 +206,11 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
                         color = MaterialTheme.colorScheme.outline
                     )
                     if (favorites.isNotEmpty()) {
+                        TextButton(onClick = { share = MusicShare(I18n.t("music.favorites"), favorites) }) {
+                            Icon(Icons.Filled.Share, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(I18n.t("friend.track.send_playlist"))
+                        }
                         TextButton(onClick = { showClearFavorites = true }) {
                             Icon(Icons.Filled.DeleteSweep, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -220,6 +235,7 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
                                 isPlaying = playingHere && state == PlaybackState.PLAYING,
                                 onPlay = { vm.playMusicFavoriteAt(index) },
                                 onRemove = { vm.toggleMusicFavorite(track) },
+                                onSend = { share = MusicShare("", listOf(track)) },
                                 vm = vm
                             )
                         }
@@ -262,6 +278,7 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
                                 track = track,
                                 onPlay = { vm.playMusicFromHistory(track) },
                                 onRemove = { vm.removeMusicHistoryAt(index) },
+                                onSend = { share = MusicShare("", listOf(track)) },
                                 vm = vm
                             )
                         }
@@ -366,7 +383,8 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
                                 currentMs,
                                 durationMs,
                                 lyrics,
-                                vm
+                                vm,
+                                onSend = { share = MusicShare("", listOf(playlist[currentIndex])) }
                             )
                         }
                     }
@@ -453,6 +471,14 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
         )
     }
 
+    share?.let { request ->
+        TrackShareDialog(
+            request = request,
+            vm = vm,
+            onDismiss = { share = null }
+        )
+    }
+
     removeIndex?.let { idx ->
         if (idx in playlist.indices) {
             AlertDialog(
@@ -480,7 +506,8 @@ private fun NowPlayingCard(
     currentMs: Long,
     durationMs: Long,
     lyrics: List<LyricsLine>,
-    vm: LauncherViewModel
+    vm: LauncherViewModel,
+    onSend: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -524,6 +551,11 @@ private fun NowPlayingCard(
                                 Spacer(Modifier.width(4.dp))
                                 Text(I18n.t("music.open_url"), style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+                        TextButton(onClick = onSend) {
+                            Icon(Icons.Filled.Share, null, Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(I18n.t("friend.track.send"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -804,6 +836,7 @@ private fun PlaylistRow(
     isPlaying: Boolean,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    onSend: () -> Unit,
     vm: LauncherViewModel
 ) {
     Surface(
@@ -870,6 +903,14 @@ private fun PlaylistRow(
             }
 
             FavoriteButton(track, vm)
+            IconButton(onClick = onSend, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = I18n.t("friend.track.send"),
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.outline
+                )
+            }
             IconButton(onClick = onPlay, modifier = Modifier.size(32.dp)) {
                 Icon(
                     if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -894,6 +935,7 @@ private fun HistoryRow(
     track: MusicTrack,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    onSend: () -> Unit,
     vm: LauncherViewModel
 ) {
     Surface(
@@ -929,6 +971,14 @@ private fun HistoryRow(
                 }
             }
             FavoriteButton(track, vm)
+            IconButton(onClick = onSend, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = I18n.t("friend.track.send"),
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.outline
+                )
+            }
             IconButton(onClick = onPlay, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = I18n.t("music.play"), Modifier.size(18.dp))
             }
@@ -1112,6 +1162,54 @@ private fun formatMusicDuration(ms: Long): String {
         val mm = m % 60
         "%d:%02d:%02d".format(h, mm, s)
     } else "%d:%02d".format(m, s)
+}
+
+private data class MusicShare(val playlistName: String, val tracks: List<MusicTrack>)
+
+@Composable
+private fun TrackShareDialog(request: MusicShare, vm: LauncherViewModel, onDismiss: () -> Unit) {
+    val friends = remember {
+        vm.core.friend().friends.filter { vm.core.friend().isFriendChannelOpen(it.identity) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(I18n.t("friend.track.pick")) },
+        text = {
+            if (friends.isEmpty()) {
+                Text(I18n.t("friend.track.none_online"))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    friends.forEach { friend ->
+                        TextButton(onClick = {
+                            val result = vm.sendMusicToFriend(friend.identity, request.playlistName, request.tracks)
+                            val share = result.share
+                            vm._status.value = when (result.code) {
+                                "ok" -> {
+                                    val base = if (share != null && !share.playlist.isNullOrBlank()) {
+                                        I18n.t("friend.track.sent_list", share.playlist, friend.displayName, share.tracks.size)
+                                    } else {
+                                        I18n.t("friend.track.sent", share?.tracks?.firstOrNull()?.title ?: request.tracks.firstOrNull()?.title ?: "", friend.displayName)
+                                    }
+                                    val skipped = share?.omitted ?: 0
+                                    if (skipped > 0) base + " " + I18n.t("friend.track.omitted", skipped) else base
+                                }
+                                "offline" -> I18n.t("friend.track.no_channel")
+                                "empty" -> I18n.t("friend.track.empty")
+                                else -> I18n.t("friend.track.not_friend")
+                            }
+                            onDismiss()
+                        }) {
+                            Text(friend.displayName ?: friend.identity, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(I18n.t("common.cancel")) }
+        }
+    )
 }
 
 private val musicImageCache = com.pmcl.ui.util.LruImageCache()

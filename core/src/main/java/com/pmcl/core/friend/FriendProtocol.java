@@ -21,6 +21,7 @@ import java.util.List;
  *   <li>{@code status}      — 在线状态变更</li>
  *   <li>{@code mp_session}  — 当前联机房间（仅已是好友的加密信道）</li>
  *   <li>{@code neighbor_jump} — 比邻跳跃对局卡片（没有存档和 jar）</li>
+ *   <li>{@code track_share} — 送曲卡片（只有曲目说明，没有音频）</li>
  *   <li>{@code call_*}      — 通话信令</li>
  * </ul>
  */
@@ -445,6 +446,211 @@ public final class FriendProtocol {
             public String name = "";
             public String sha1 = "";
             public String url = "";
+        }
+    }
+
+    /**
+     * 送曲。只带标题、来源和原始页面地址，不带解析后的音频流。
+     * {@code playlist} 为空表示这一张卡片只有一首。
+     */
+    public static final class TrackShare {
+        public static final int MAX_TRACKS = 100;
+        public static final int MAX_JSON_CHARS = 50_000;
+
+        public String type = "track_share";
+        public String id = "";
+        public String from = "";
+        public String playlist = "";
+        public int omitted;
+        public List<Track> tracks = new ArrayList<>();
+        public long ts;
+
+        public static TrackShare fromJson(String json) {
+            return GSON.fromJson(json, TrackShare.class);
+        }
+
+        public String toJson() {
+            return GSON.toJson(this);
+        }
+
+        /** 丢掉本地文件、非 https 和来源对不上的曲目。一张都留不下时返回 null。 */
+        public static TrackShare sanitize(TrackShare raw) {
+            if (raw == null) return null;
+            TrackShare out = new TrackShare();
+            out.type = "track_share";
+            out.id = cleanId(raw.id);
+            out.playlist = oneLine(raw.playlist, 48);
+            out.omitted = Math.max(0, Math.min(raw.omitted, 10_000));
+            out.ts = raw.ts > 0 ? raw.ts : 0L;
+            if (raw.tracks != null) {
+                for (Track track : raw.tracks) {
+                    if (track != null && track.sourceType != null
+                            && track.sourceType.trim().equalsIgnoreCase("local")) {
+                        out.omitted = Math.min(10_000, out.omitted + 1);
+                        continue;
+                    }
+                    if (out.tracks.size() >= MAX_TRACKS) {
+                        out.omitted = Math.min(10_000, out.omitted + 1);
+                        continue;
+                    }
+                    Track clean = cleanTrack(track);
+                    if (clean != null) out.tracks.add(clean);
+                }
+            }
+            if (out.tracks.isEmpty()) return null;
+            fit(out);
+            return out.tracks.isEmpty() ? null : out;
+        }
+
+        public static final class Track {
+            public String title = "";
+            public String uploader = "";
+            public long durationMs;
+            public String sourceType = "";
+            public String sourceUrl = "";
+            public String originalId = "";
+            public String coverUrl = "";
+        }
+
+        private static Track cleanTrack(Track raw) {
+            if (raw == null) return null;
+            String type = raw.sourceType == null ? "" : raw.sourceType.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!knownSource(type)) return null;
+            String url = httpsUrl(raw.sourceUrl, 2000);
+            if (url == null || !sourceMatches(type, url)) return null;
+            String title = oneLine(raw.title, 120);
+            if (title.isEmpty()) return null;
+            Track track = new Track();
+            track.title = title;
+            track.uploader = oneLine(raw.uploader, 80);
+            track.durationMs = raw.durationMs < 0 || raw.durationMs > 6L * 60L * 60L * 1000L ? 0L : raw.durationMs;
+            track.sourceType = type;
+            track.sourceUrl = url;
+            track.originalId = cleanId(raw.originalId);
+            String cover = httpsUrl(raw.coverUrl, 500);
+            track.coverUrl = cover != null && sourceMatches("direct", cover) ? cover : "";
+            return track;
+        }
+
+        private static void fit(TrackShare share) {
+            while (share.toJson().length() > MAX_JSON_CHARS) {
+                boolean hadCover = false;
+                for (Track track : share.tracks) {
+                    if (track.coverUrl != null && !track.coverUrl.isEmpty()) {
+                        track.coverUrl = "";
+                        hadCover = true;
+                    }
+                }
+                if (hadCover) continue;
+                if (share.tracks.size() > 1) {
+                    share.tracks.remove(share.tracks.size() - 1);
+                    share.omitted = Math.min(10_000, share.omitted + 1);
+                    continue;
+                }
+                Track only = share.tracks.get(0);
+                if (only.title.length() > 40) {
+                    only.title = only.title.substring(0, 40);
+                    continue;
+                }
+                break;
+            }
+        }
+
+        private static boolean knownSource(String type) {
+            return type.equals("bilibili") || type.equals("acfun") || type.equals("kuaishou")
+                    || type.equals("douyin") || type.equals("youtube") || type.equals("direct");
+        }
+
+        private static boolean sourceMatches(String type, String url) {
+            String host = hostOf(url);
+            if (host == null) return false;
+            return switch (type) {
+                case "bilibili" -> hostIs(host, "bilibili.com", "b23.tv");
+                case "acfun" -> hostIs(host, "acfun.cn", "acfun.com");
+                case "kuaishou" -> hostIs(host, "kuaishou.com", "gifshow.com", "chenzhongtech.com");
+                case "douyin" -> hostIs(host, "douyin.com", "iesdouyin.com");
+                case "youtube" -> hostIs(host, "youtube.com", "youtu.be", "youtube-nocookie.com");
+                case "direct" -> !host.contains(":") && !privateHost(host);
+                default -> false;
+            };
+        }
+
+        private static boolean hostIs(String host, String... domains) {
+            for (String domain : domains) {
+                if (host.equals(domain) || host.endsWith("." + domain)) return true;
+            }
+            return false;
+        }
+
+        /** 只要 https，且地址里不能带账号密码。不合格返回 null。 */
+        private static String httpsUrl(String raw, int maxLen) {
+            if (raw == null) return null;
+            String text = raw.trim();
+            if (text.isEmpty() || text.length() > maxLen) return null;
+            if (text.indexOf('\\') >= 0 || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) return null;
+            java.net.URI uri;
+            try {
+                uri = java.net.URI.create(text);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+            if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) return null;
+            if (uri.getScheme() == null || !uri.getScheme().equalsIgnoreCase("https")) return null;
+            if (hostOf(text) == null) return null;
+            String path = uri.getPath() == null ? "" : uri.getPath();
+            if (path.contains("/../") || path.endsWith("/..") || path.equals("..")) return null;
+            return text;
+        }
+
+        private static String hostOf(String url) {
+            try {
+                String host = java.net.URI.create(url.trim()).getHost();
+                if (host == null || host.isBlank()) return null;
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+                return host.isBlank() ? null : host;
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+
+        private static boolean privateHost(String host) {
+            if (host.equals("localhost") || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+            String[] parts = host.split("\\.");
+            if (parts.length != 4) return false;
+            int[] n = new int[4];
+            for (int i = 0; i < 4; i++) {
+                if (parts[i].isEmpty() || parts[i].length() > 3) return false;
+                for (int c = 0; c < parts[i].length(); c++) {
+                    if (!Character.isDigit(parts[i].charAt(c))) return false;
+                }
+                n[i] = Integer.parseInt(parts[i]);
+                if (n[i] > 255) return true;
+            }
+            if (n[0] == 0 || n[0] == 10 || n[0] == 127) return true;
+            if (n[0] == 169 && n[1] == 254) return true;
+            if (n[0] == 172 && n[1] >= 16 && n[1] <= 31) return true;
+            if (n[0] == 192 && n[1] == 168) return true;
+            return n[0] >= 224;
+        }
+
+        private static String oneLine(String value, int max) {
+            if (value == null) return "";
+            String cleaned = value.replace('\r', ' ').replace('\n', ' ').strip();
+            return cleaned.length() > max ? cleaned.substring(0, max) : cleaned;
+        }
+
+        private static String cleanId(String value) {
+            if (value == null) return "";
+            String text = value.trim();
+            if (text.length() > 64) return "";
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+                if (!ok) return "";
+            }
+            return text;
         }
     }
 

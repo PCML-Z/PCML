@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.pmcl.core.backup.TimeMachine;
 import com.pmcl.core.friend.FriendProtocol;
+import com.pmcl.core.util.FileUtils;
 import com.pmcl.core.version.MinecraftVersionIds;
 
 import java.io.IOException;
@@ -289,7 +290,7 @@ public final class NeighborJump {
     public static void rememberRoom(Path workDir, String roomId, Memory memory) throws IOException {
         if (memory == null || roomId == null || !roomId.matches("[A-Za-z0-9._-]{1,80}")) return;
         synchronized (NeighborJump.class) {
-            JsonObject root = readStore(workDir);
+            JsonObject root = readStore(workDir, true);
             JsonObject rooms = root.has("rooms") && root.get("rooms").isJsonObject()
                     ? root.getAsJsonObject("rooms") : new JsonObject();
             rooms.add(roomId, GSON.toJsonTree(memory));
@@ -301,7 +302,7 @@ public final class NeighborJump {
     public static Memory room(Path workDir, String roomId) {
         if (roomId == null || roomId.isBlank()) return null;
         JsonObject root = readStore(workDir);
-        if (!root.has("rooms") || !root.get("rooms").isJsonObject()) return null;
+        if (root == null || !root.has("rooms") || !root.get("rooms").isJsonObject()) return null;
         JsonObject rooms = root.getAsJsonObject("rooms");
         if (!rooms.has(roomId) || !rooms.get(roomId).isJsonObject()) return null;
         return GSON.fromJson(rooms.get(roomId), Memory.class);
@@ -328,7 +329,7 @@ public final class NeighborJump {
     public static void writeGuard(Path workDir, String snapshotId) throws IOException {
         if (snapshotId == null || snapshotId.isBlank()) return;
         synchronized (NeighborJump.class) {
-            JsonObject root = readStore(workDir);
+            JsonObject root = readStore(workDir, true);
             JsonObject guard = new JsonObject();
             guard.addProperty("snapshotId", snapshotId);
             guard.addProperty("at", System.currentTimeMillis());
@@ -340,7 +341,7 @@ public final class NeighborJump {
     /** 更新后 6 小时内可以回到更新前。过期或没有记录时返回空字符串。 */
     public static String guardSnapshot(Path workDir, long now) {
         JsonObject root = readStore(workDir);
-        if (!root.has("guard") || !root.get("guard").isJsonObject()) return "";
+        if (root == null || !root.has("guard") || !root.get("guard").isJsonObject()) return "";
         JsonObject guard = root.getAsJsonObject("guard");
         String id = text(guard, "snapshotId");
         long at = 0L;
@@ -353,7 +354,7 @@ public final class NeighborJump {
 
     public static void clearGuard(Path workDir) throws IOException {
         synchronized (NeighborJump.class) {
-            JsonObject root = readStore(workDir);
+            JsonObject root = readStore(workDir, true);
             root.remove("guard");
             writeStore(workDir, root);
         }
@@ -387,15 +388,33 @@ public final class NeighborJump {
         }
     }
 
+    /** 只读。文件损坏时返回 null，不改磁盘。 */
     private static JsonObject readStore(Path workDir) {
+        try {
+            return readStore(workDir, false);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 要写入时 {@code mutate} 为 true：解析失败就留下原文件，并拒绝这次保存。
+     * 否则一次记房间或写回退档会把坏文件盖成只剩这一条。
+     */
+    private static JsonObject readStore(Path workDir, boolean mutate) throws IOException {
         Path file = store(workDir);
         if (!Files.isRegularFile(file)) return new JsonObject();
         try {
             JsonElement parsed = JsonParser.parseString(Files.readString(file));
-            if (parsed.isJsonObject()) return parsed.getAsJsonObject();
-        } catch (Exception ignored) {
+            if (!parsed.isJsonObject()) throw new IOException("比邻跳跃记录无法解析");
+            return parsed.getAsJsonObject();
+        } catch (IOException e) {
+            if (mutate) FileUtils.copyCorruptSibling(file);
+            throw e;
+        } catch (RuntimeException e) {
+            if (mutate) FileUtils.copyCorruptSibling(file);
+            throw new IOException("比邻跳跃记录无法解析", e);
         }
-        return new JsonObject();
     }
 
     private static void writeStore(Path workDir, JsonObject root) throws IOException {

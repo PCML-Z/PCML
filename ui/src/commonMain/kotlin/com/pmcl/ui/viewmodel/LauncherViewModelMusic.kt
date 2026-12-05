@@ -9,6 +9,7 @@ import com.pmcl.music.lyrics.LyricsProvider
 import com.pmcl.music.player.PlaybackState
 import com.pmcl.music.source.LocalAudioSource
 import com.pmcl.ui.page.MusicTrack
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -18,6 +19,9 @@ import java.awt.Desktop
 import java.io.File
 import java.net.URI
 import java.nio.charset.CharacterCodingException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /**
@@ -27,6 +31,64 @@ import java.util.UUID
 private const val MUSIC_HISTORY_LIMIT = 50
 private const val DEFAULT_PLAYLIST_ID = "default"
 internal const val FAVORITES_PLAYLIST_ID = "favorites"
+
+/** 启动时先读完磁盘，再允许保存。否则空的内存列表会盖掉还没读出来的歌单。 */
+private val musicFilesReady = CompletableDeferred<Unit>()
+private val blockedMusicFiles = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+private fun safePlaylistFile(id: String): File? {
+    if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}")) || id.contains("..")) return null
+    val dir = playlistsDir()
+    dir.mkdirs()
+    val file = File(dir, "$id.json")
+    val parent = file.canonicalFile.parentFile ?: return null
+    if (parent != dir.canonicalFile) return null
+    return file
+}
+
+private fun blockMusicFile(file: File) {
+    blockedMusicFiles.add(file.absolutePath)
+    val backup = File(file.parentFile, file.name + ".corrupt." + System.currentTimeMillis())
+    try {
+        file.copyTo(backup, overwrite = true)
+    } catch (_: Throwable) {
+    }
+    System.err.println("[VM] 音乐文件无法解析，已保留原文件: ${file.name}")
+}
+
+private fun writeMusicFile(file: File, text: String) {
+    if (file.absolutePath in blockedMusicFiles) {
+        System.err.println("[VM] 音乐文件无法解析，拒绝覆盖: ${file.name}")
+        return
+    }
+    file.parentFile?.mkdirs()
+    val tmp = File(file.parentFile, file.name + ".tmp")
+    tmp.writeText(text)
+    val tmpPath = tmp.toPath()
+    val path = file.toPath()
+    try {
+        try {
+            Files.move(tmpPath, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmpPath, path, StandardCopyOption.REPLACE_EXISTING)
+        }
+    } catch (t: Throwable) {
+        try { Files.deleteIfExists(tmpPath) } catch (_: Throwable) {}
+        throw t
+    }
+}
+
+private inline fun <T> readMusicFile(file: File, parse: (String) -> T): T? {
+    if (!file.isFile) return null
+    return try {
+        val value = parse(file.readText()) ?: throw IllegalStateException(file.name)
+        blockedMusicFiles.remove(file.absolutePath)
+        value
+    } catch (t: Throwable) {
+        blockMusicFile(file)
+        null
+    }
+}
 
 internal fun musicPlaylistName(meta: MusicPlaylistMeta): String =
     if (meta.id == FAVORITES_PLAYLIST_ID) I18n.t("music.favorites") else meta.name
@@ -439,6 +501,7 @@ fun LauncherViewModel.clearMusicFavorites() {
     }
     _musicFavorites.value = emptyList()
     scope.launch {
+        musicFilesReady.await()
         try {
             withContext(Dispatchers.IO) { writePlaylist(FAVORITES_PLAYLIST_ID, emptyList()) }
         } catch (t: Throwable) {
@@ -466,11 +529,9 @@ fun LauncherViewModel.createMusicPlaylist(name: String) {
     val meta = MusicPlaylistMeta(id = id, name = n)
     _musicPlaylistIndex.update { it + meta }
     persistMusicPlaylistIndex()
-    // 空文件
     scope.launch {
-        withContext(Dispatchers.IO) {
-            playlistFile(id).also { it.parentFile.mkdirs(); it.writeText("[]") }
-        }
+        musicFilesReady.await()
+        withContext(Dispatchers.IO) { writePlaylist(id, emptyList()) }
     }
     switchMusicPlaylist(id)
 }
@@ -497,7 +558,8 @@ fun LauncherViewModel.deleteMusicPlaylist(id: String) {
     _musicPlaylistIndex.update { it.filterNot { p -> p.id == id } }
     persistMusicPlaylistIndex()
     scope.launch {
-        withContext(Dispatchers.IO) { playlistFile(id).delete() }
+        musicFilesReady.await()
+        withContext(Dispatchers.IO) { playlistFile(id)?.delete() }
     }
     if (_musicActivePlaylistId.value == id) {
         val next = _musicPlaylistIndex.value.firstOrNull()?.id ?: DEFAULT_PLAYLIST_ID
@@ -507,8 +569,18 @@ fun LauncherViewModel.deleteMusicPlaylist(id: String) {
 
 fun LauncherViewModel.switchMusicPlaylist(id: String) {
     if (id == _musicActivePlaylistId.value) return
-    // 先保存当前（异步，避免阻塞 UI）
-    scope.launch { persistMusicPlaylistSync() }
+    val leaving = _musicActivePlaylistId.value
+    val snapshot = _musicPlaylist.value
+    scope.launch {
+        musicFilesReady.await()
+        try {
+            val file = safePlaylistFile(leaving)
+            if (file != null && file.absolutePath in blockedMusicFiles) return@launch
+            writePlaylist(leaving, snapshot)
+        } catch (t: Throwable) {
+            System.err.println("[VM] 保存音乐播放列表失败: ${t.message}")
+        }
+    }
     stopMusic()
     _musicCurrentIndex.value = -1
     _musicLyrics.value = emptyList()
@@ -517,14 +589,7 @@ fun LauncherViewModel.switchMusicPlaylist(id: String) {
     val gen = musicPlaylistLoadGen.incrementAndGet()
     scope.launch {
         try {
-            val list = withContext(Dispatchers.IO) {
-                val f = playlistFile(id)
-                if (!f.exists()) emptyList()
-                else {
-                    val type = object : TypeToken<List<MusicTrack>>() {}.type
-                    gson.fromJson<List<MusicTrack>>(f.readText(), type) ?: emptyList()
-                }
-            }
+            val list = withContext(Dispatchers.IO) { readPlaylist(id) }
             // H46: 丢弃过期加载结果
             if (gen != musicPlaylistLoadGen.get() || id != _musicActivePlaylistId.value) return@launch
             _musicPlaylist.value = list
@@ -616,16 +681,24 @@ internal fun LauncherViewModel.recordMusicHistory(track: MusicTrack) {
 
 @PublishedApi
 internal fun LauncherViewModel.persistMusicPlaylist() {
-    scope.launch { persistMusicPlaylistSync() }
+    scope.launch {
+        musicFilesReady.await()
+        persistMusicPlaylistSync()
+    }
 }
 
 private fun LauncherViewModel.persistMusicPlaylistSync() {
     try {
         val id = _musicActivePlaylistId.value.ifBlank { DEFAULT_PLAYLIST_ID }
+        val file = safePlaylistFile(id)
+        if (file != null && file.absolutePath in blockedMusicFiles) {
+            System.err.println("[VM] 播放列表无法解析，拒绝覆盖: ${file.name}")
+            return
+        }
         writePlaylist(id, _musicPlaylist.value)
         if (id == FAVORITES_PLAYLIST_ID) _musicFavorites.value = _musicPlaylist.value
-        // 兼容旧路径
-        File(musicDir(), "playlist.json").writeText(gson.toJson(_musicPlaylist.value))
+        val legacy = File(musicDir(), "playlist.json")
+        writeMusicFile(legacy, gson.toJson(_musicPlaylist.value))
     } catch (t: Throwable) {
         System.err.println("[VM] 保存音乐播放列表失败: ${t.message}")
         _status.value = I18n.t(
@@ -637,15 +710,15 @@ private fun LauncherViewModel.persistMusicPlaylistSync() {
 @PublishedApi
 internal fun LauncherViewModel.persistMusicPlaylistIndex() {
     scope.launch {
+        musicFilesReady.await()
         try {
             withContext(Dispatchers.IO) {
                 val file = File(playlistsDir(), "index.json")
-                file.parentFile.mkdirs()
                 val index = MusicPlaylistIndex(
                     activeId = _musicActivePlaylistId.value,
                     playlists = _musicPlaylistIndex.value
                 )
-                file.writeText(gson.toJson(index))
+                writeMusicFile(file, gson.toJson(index))
             }
         } catch (t: Throwable) {
             System.err.println("[VM] 保存播放列表索引失败: ${t.message}")
@@ -656,10 +729,10 @@ internal fun LauncherViewModel.persistMusicPlaylistIndex() {
 @PublishedApi
 internal fun LauncherViewModel.persistMusicPrefs() {
     scope.launch {
+        musicFilesReady.await()
         try {
             withContext(Dispatchers.IO) {
                 val file = File(musicDir(), "prefs.json")
-                file.parentFile.mkdirs()
                 val prefs = MusicPrefs(
                     volume = _musicVolume.value,
                     muted = _musicMuted.value,
@@ -668,7 +741,7 @@ internal fun LauncherViewModel.persistMusicPrefs() {
                     shuffle = _musicShuffle.value,
                     activePlaylistId = _musicActivePlaylistId.value
                 )
-                file.writeText(gson.toJson(prefs))
+                writeMusicFile(file, gson.toJson(prefs))
             }
         } catch (t: Throwable) {
             System.err.println("[VM] 保存音乐偏好失败: ${t.message}")
@@ -679,11 +752,11 @@ internal fun LauncherViewModel.persistMusicPrefs() {
 @PublishedApi
 internal fun LauncherViewModel.persistMusicHistory() {
     scope.launch {
+        musicFilesReady.await()
         try {
             withContext(Dispatchers.IO) {
                 val file = File(musicDir(), "history.json")
-                file.parentFile.mkdirs()
-                file.writeText(gson.toJson(_musicHistory.value))
+                writeMusicFile(file, gson.toJson(_musicHistory.value))
             }
         } catch (t: Throwable) {
             System.err.println("[VM] 保存音乐历史失败: ${t.message}")
@@ -699,48 +772,49 @@ internal fun LauncherViewModel.loadMusicPersistedState() {
                 musicDir().mkdirs()
                 playlistsDir().mkdirs()
 
-                // 索引
                 val indexFile = File(playlistsDir(), "index.json")
                 var activeId = DEFAULT_PLAYLIST_ID
-                if (indexFile.exists()) {
-                    val index = gson.fromJson(indexFile.readText(), MusicPlaylistIndex::class.java)
-                    if (index != null && index.playlists.isNotEmpty()) {
-                        val normalized = withFavorites(index.playlists)
-                        _musicPlaylistIndex.value = normalized
-                        activeId = index.activeId.ifBlank { normalized.first().id }
-                        if (normalized != index.playlists) {
-                            indexFile.writeText(gson.toJson(MusicPlaylistIndex(activeId, normalized)))
-                        }
+                val index = readMusicFile(indexFile) { text ->
+                    gson.fromJson(text, MusicPlaylistIndex::class.java)
+                        ?: throw IllegalStateException("index")
+                }
+                if (index != null && index.playlists.isNotEmpty()) {
+                    val normalized = withFavorites(index.playlists)
+                    _musicPlaylistIndex.value = normalized
+                    activeId = index.activeId.ifBlank { normalized.first().id }
+                    if (normalized != index.playlists) {
+                        writeMusicFile(indexFile, gson.toJson(MusicPlaylistIndex(activeId, normalized)))
                     }
-                } else {
-                    // 迁移旧 playlist.json
+                } else if (!indexFile.exists()) {
                     val legacy = File(musicDir(), "playlist.json")
                     val defaultMeta = MusicPlaylistMeta(DEFAULT_PLAYLIST_ID, I18n.t("music.playlist_default"))
                     val playlists = withFavorites(listOf(defaultMeta))
                     _musicPlaylistIndex.value = playlists
-                    if (legacy.exists()) {
-                        playlistFile(DEFAULT_PLAYLIST_ID).writeText(legacy.readText())
-                    } else {
-                        playlistFile(DEFAULT_PLAYLIST_ID).writeText("[]")
+                    val defaultFile = safePlaylistFile(DEFAULT_PLAYLIST_ID)
+                    val favoritesFile = safePlaylistFile(FAVORITES_PLAYLIST_ID)
+                    if (defaultFile != null) {
+                        if (legacy.isFile) legacy.copyTo(defaultFile, overwrite = true)
+                        else writeMusicFile(defaultFile, "[]")
                     }
-                    playlistFile(FAVORITES_PLAYLIST_ID).writeText("[]")
-                    File(playlistsDir(), "index.json").writeText(
-                        gson.toJson(MusicPlaylistIndex(DEFAULT_PLAYLIST_ID, playlists))
-                    )
+                    if (favoritesFile != null) writeMusicFile(favoritesFile, "[]")
+                    writeMusicFile(indexFile, gson.toJson(MusicPlaylistIndex(DEFAULT_PLAYLIST_ID, playlists)))
                 }
-                if (_musicPlaylistIndex.value.none { it.id == FAVORITES_PLAYLIST_ID }) {
+                if (indexFile.absolutePath !in blockedMusicFiles
+                    && _musicPlaylistIndex.value.none { it.id == FAVORITES_PLAYLIST_ID }
+                ) {
                     val base = _musicPlaylistIndex.value.ifEmpty {
                         listOf(MusicPlaylistMeta(DEFAULT_PLAYLIST_ID, I18n.t("music.playlist_default")))
                     }
                     val playlists = withFavorites(base)
                     _musicPlaylistIndex.value = playlists
-                    indexFile.writeText(gson.toJson(MusicPlaylistIndex(activeId, playlists)))
+                    writeMusicFile(indexFile, gson.toJson(MusicPlaylistIndex(activeId, playlists)))
                 }
 
                 val prefsFile = File(musicDir(), "prefs.json")
-                if (prefsFile.exists()) {
-                    val prefs = gson.fromJson(prefsFile.readText(), MusicPrefs::class.java)
-                    if (prefs != null) {
+                val prefs = readMusicFile(prefsFile) { text ->
+                    gson.fromJson(text, MusicPrefs::class.java) ?: throw IllegalStateException("prefs")
+                }
+                if (prefs != null) {
                         // 旧默认音量 80，比 B 站网页满音量小一截。没改过的升到 100。
                         val saved = prefs.volume.coerceIn(0, 100)
                         val before = prefs.volumeBeforeMute.coerceIn(1, 100)
@@ -752,24 +826,30 @@ internal fun LauncherViewModel.loadMusicPersistedState() {
                         _musicShuffle.value = prefs.shuffle
                         if (prefs.activePlaylistId.isNotBlank()) activeId = prefs.activePlaylistId
                         musicPlayer.setVolume(if (prefs.muted) 0 else volume)
-                    }
                 }
 
-                if (_musicPlaylistIndex.value.none { it.id == activeId }) {
+                if (indexFile.absolutePath !in blockedMusicFiles
+                    && _musicPlaylistIndex.value.none { it.id == activeId }
+                ) {
                     activeId = _musicPlaylistIndex.value.firstOrNull()?.id ?: DEFAULT_PLAYLIST_ID
                 }
                 _musicActivePlaylistId.value = activeId
 
-                val pf = playlistFile(activeId)
-                if (pf.exists()) {
-                    val type = object : TypeToken<List<MusicTrack>>() {}.type
-                    _musicPlaylist.value = gson.fromJson(pf.readText(), type) ?: emptyList()
-                } else {
-                    val legacy = File(musicDir(), "playlist.json")
-                    if (legacy.exists()) {
-                        val type = object : TypeToken<List<MusicTrack>>() {}.type
-                        _musicPlaylist.value = gson.fromJson(legacy.readText(), type) ?: emptyList()
+                val type = object : TypeToken<List<MusicTrack>>() {}.type
+                val pf = safePlaylistFile(activeId)
+                val loadedPlaylist = if (pf != null) {
+                    readMusicFile(pf) { text ->
+                        gson.fromJson<List<MusicTrack>>(text, type) ?: throw IllegalStateException("playlist")
                     }
+                } else null
+                if (loadedPlaylist != null) {
+                    _musicPlaylist.value = loadedPlaylist
+                } else if (pf == null || !pf.exists()) {
+                    val legacy = File(musicDir(), "playlist.json")
+                    val legacyTracks = readMusicFile(legacy) { text ->
+                        gson.fromJson<List<MusicTrack>>(text, type) ?: throw IllegalStateException("playlist")
+                    }
+                    if (legacyTracks != null) _musicPlaylist.value = legacyTracks
                 }
 
                 _musicFavorites.value = if (activeId == FAVORITES_PLAYLIST_ID) {
@@ -779,15 +859,16 @@ internal fun LauncherViewModel.loadMusicPersistedState() {
                 }
 
                 val historyFile = File(musicDir(), "history.json")
-                if (historyFile.exists()) {
-                    val type = object : TypeToken<List<MusicTrack>>() {}.type
-                    val list: List<MusicTrack> = gson.fromJson(historyFile.readText(), type) ?: emptyList()
-                    _musicHistory.value = list.take(MUSIC_HISTORY_LIMIT)
+                val history = readMusicFile(historyFile) { text ->
+                    gson.fromJson<List<MusicTrack>>(text, type) ?: throw IllegalStateException("history")
                 }
+                if (history != null) _musicHistory.value = history.take(MUSIC_HISTORY_LIMIT)
             }
         } catch (t: Throwable) {
             System.err.println("[VM] 加载音乐持久化数据失败: ${t.message}")
             _status.value = I18n.t("music.playlist_load_failed", t.message ?: I18n.t("common.unknown"))
+        } finally {
+            if (!musicFilesReady.isCompleted) musicFilesReady.complete(Unit)
         }
     }
 }
@@ -804,19 +885,85 @@ private fun musicDir(): File =
 
 private fun playlistsDir(): File = File(musicDir(), "playlists")
 
-private fun playlistFile(id: String): File = File(playlistsDir(), "$id.json")
+private fun playlistFile(id: String): File? = safePlaylistFile(id)
 
 private fun LauncherViewModel.readPlaylist(id: String): List<MusicTrack> {
-    val file = playlistFile(id)
-    if (!file.exists()) return emptyList()
+    val file = playlistFile(id) ?: return emptyList()
     val type = object : TypeToken<List<MusicTrack>>() {}.type
-    return gson.fromJson<List<MusicTrack>>(file.readText(), type) ?: emptyList()
+    return readMusicFile(file) { text ->
+        gson.fromJson<List<MusicTrack>>(text, type) ?: throw IllegalStateException("playlist")
+    } ?: emptyList()
 }
 
 private fun LauncherViewModel.writePlaylist(id: String, tracks: List<MusicTrack>) {
-    val file = playlistFile(id)
-    file.parentFile.mkdirs()
-    file.writeText(gson.toJson(tracks))
+    val file = playlistFile(id) ?: return
+    writeMusicFile(file, gson.toJson(tracks))
+}
+
+fun LauncherViewModel.sendMusicToFriend(identity: String, playlistName: String, tracks: List<MusicTrack>)
+        : com.pmcl.core.friend.FriendManager.TrackDelivery {
+    val draft = com.pmcl.core.friend.FriendProtocol.TrackShare()
+    draft.playlist = playlistName
+    draft.tracks = tracks.map { track ->
+        val item = com.pmcl.core.friend.FriendProtocol.TrackShare.Track()
+        item.title = track.title
+        item.uploader = track.uploader
+        item.durationMs = track.durationMs
+        item.sourceType = track.sourceType
+        item.sourceUrl = track.sourceUrl
+        item.originalId = track.originalId
+        item.coverUrl = track.coverUrl
+        item
+    }
+    return core.friend().sendTrack(identity, draft)
+}
+
+internal fun sharedMusicTrack(track: com.pmcl.core.friend.FriendProtocol.TrackShare.Track) = MusicTrack(
+    sourceUrl = track.sourceUrl ?: "",
+    title = track.title ?: "",
+    uploader = track.uploader ?: "",
+    durationMs = track.durationMs,
+    coverUrl = track.coverUrl ?: "",
+    sourceType = track.sourceType ?: "",
+    originalId = track.originalId ?: ""
+)
+
+fun LauncherViewModel.addSharedMusicTracks(tracks: List<MusicTrack>): Int {
+    if (tracks.isEmpty()) return 0
+    var added = 0
+    _musicPlaylist.update { current ->
+        val next = current.toMutableList()
+        for (track in tracks) {
+            if (track.sourceUrl.isBlank()) continue
+            if (next.any { it.sourceUrl == track.sourceUrl }) continue
+            next += track
+            added++
+        }
+        next
+    }
+    if (added > 0) persistMusicPlaylist()
+    return added
+}
+
+fun LauncherViewModel.playSharedMusic(tracks: List<MusicTrack>) {
+    if (tracks.isEmpty()) return
+    addSharedMusicTracks(tracks)
+    val idx = _musicPlaylist.value.indexOfFirst { it.sourceUrl == tracks.first().sourceUrl }
+    if (idx >= 0) playMusicAt(idx)
+}
+
+fun LauncherViewModel.saveSharedPlaylist(name: String, tracks: List<MusicTrack>) {
+    if (tracks.isEmpty()) return
+    val title = name.trim().ifBlank { tracks.first().title.ifBlank { I18n.t("music.playlist_untitled") } }
+    val id = UUID.randomUUID().toString().take(8)
+    scope.launch {
+        musicFilesReady.await()
+        withContext(Dispatchers.IO) { writePlaylist(id, tracks) }
+        _musicPlaylistIndex.update { it + MusicPlaylistMeta(id = id, name = title) }
+        persistMusicPlaylistIndex()
+        switchMusicPlaylist(id)
+        _status.value = I18n.t("friend.track.saved", title)
+    }
 }
 
 private fun withFavorites(list: List<MusicPlaylistMeta>): List<MusicPlaylistMeta> {

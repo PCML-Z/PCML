@@ -153,6 +153,11 @@ public final class FriendChatServer implements AutoCloseable {
         }
     }
 
+    /** 这条身份当前有没有已经握完手的入站连接。 */
+    public boolean hasPeer(String identity) {
+        return identity != null && !identity.isBlank() && inbound.containsKey(identity);
+    }
+
     /** 把一行写回已经连进来的对端。没有这条连接或写入失败时返回 false。 */
     boolean sendTo(String identity, String line) {
         if (identity == null || identity.isBlank() || line == null || line.isEmpty()) return false;

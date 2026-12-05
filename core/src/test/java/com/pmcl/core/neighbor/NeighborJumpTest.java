@@ -15,6 +15,7 @@ import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NeighborJumpTest {
@@ -138,6 +139,20 @@ class NeighborJumpTest {
         NeighborJump.writeGuard(temp, "snap-1");
         assertEquals("snap-1", NeighborJump.guardSnapshot(temp, System.currentTimeMillis()));
         assertEquals("", NeighborJump.guardSnapshot(temp, System.currentTimeMillis() + NeighborJump.GUARD_WINDOW_MS + 1000));
+    }
+
+    @Test
+    void corruptStoreIsNotReplacedByTheNextRoom() throws Exception {
+        Path file = temp.resolve("neighbor-jump.json");
+        String broken = "{ \"rooms\": ";
+        Files.writeString(file, broken);
+        NeighborJump.Memory memory = new NeighborJump.Memory();
+        memory.folder = "Home";
+        assertThrows(java.io.IOException.class, () -> NeighborJump.rememberRoom(temp, "room-1", memory));
+        assertThrows(java.io.IOException.class, () -> NeighborJump.writeGuard(temp, "snap-1"));
+        assertThrows(java.io.IOException.class, () -> NeighborJump.clearGuard(temp));
+        assertEquals(broken, Files.readString(file));
+        assertEquals("", NeighborJump.guardSnapshot(temp, System.currentTimeMillis()));
     }
 
     @Test

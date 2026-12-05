@@ -138,7 +138,7 @@ public final class NativeClientCompiler {
         options.addProperty("timeoutMinutes", timeout);
         options.addProperty("mode", selected);
         options.add("args", args);
-        JsonObject store = readStore(pmclHome);
+        JsonObject store = readStore(pmclHome, true);
         store.add("options", options);
         writeStore(pmclHome, store);
     }
@@ -146,7 +146,7 @@ public final class NativeClientCompiler {
     public static void save(Path pmclHome, String tool, String path) throws IOException {
         String key = canonicalTool(tool);
         if (key == null) throw new IOException(I18n.t("native.unknown_tool"));
-        JsonObject store = readStore(pmclHome);
+        JsonObject store = readStore(pmclHome, true);
         String cleaned = path == null ? "" : path.trim();
         if (cleaned.isEmpty()) {
             store.remove(key);
@@ -488,7 +488,19 @@ public final class NativeClientCompiler {
     private static void writeStore(Path pmclHome, JsonObject store) throws IOException {
         Path file = storeFile(pmclHome);
         Files.createDirectories(file.getParent());
-        Files.writeString(file, store.toString(), StandardCharsets.UTF_8);
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(tmp, store.toString(), StandardCharsets.UTF_8);
+        try {
+            try {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            tmp = null;
+        } finally {
+            if (tmp != null) Files.deleteIfExists(tmp);
+        }
     }
 
     private static NativeClientCatalog.BuildTool parseTool(String tool) {
@@ -501,13 +513,27 @@ public final class NativeClientCompiler {
     }
 
     private static JsonObject readStore(Path pmclHome) {
+        try {
+            return readStore(pmclHome, false);
+        } catch (IOException e) {
+            return new JsonObject();
+        }
+    }
+
+    /** 写入前解析失败则保留原文件，避免一次保存把其他工具路径一起清掉。 */
+    private static JsonObject readStore(Path pmclHome, boolean mutate) throws IOException {
         Path file = storeFile(pmclHome);
         if (!Files.isRegularFile(file)) return new JsonObject();
         try {
             var parsed = com.google.gson.JsonParser.parseString(Files.readString(file));
-            return parsed.isJsonObject() ? parsed.getAsJsonObject() : new JsonObject();
-        } catch (Exception e) {
-            return new JsonObject();
+            if (!parsed.isJsonObject()) throw new IOException("编译工具记录无法解析");
+            return parsed.getAsJsonObject();
+        } catch (IOException e) {
+            if (mutate) com.pmcl.core.util.FileUtils.copyCorruptSibling(file);
+            throw e;
+        } catch (RuntimeException e) {
+            if (mutate) com.pmcl.core.util.FileUtils.copyCorruptSibling(file);
+            throw new IOException("编译工具记录无法解析", e);
         }
     }
 

@@ -31,6 +31,8 @@ public final class DedicatedServerManager {
     private final VersionManager versions;
     private final ConcurrentHashMap<String, Process> running = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, StringBuilder> logs = new ConcurrentHashMap<>();
+    /** 安装、删除和启动串行，避免两个安装选中同一个目录，或删除掉正在启动的那一个。 */
+    private final Object lifecycle = new Object();
 
     public DedicatedServerManager(LauncherConfig config, DownloadManager downloads, VersionManager versions) {
         this.config = config;
@@ -59,34 +61,39 @@ public final class DedicatedServerManager {
 
     public Installed install(String name, String gameVersion, String loader, String loaderVersion,
                              int memoryMb, boolean acceptEula) throws IOException {
-        String kind = loader == null ? "vanilla" : loader.toLowerCase(Locale.ROOT);
-        String id = freshId(name);
-        Path dir = root().resolve(id);
-        Files.createDirectories(dir);
-        try {
-            switch (kind) {
-                case "fabric" -> installFabric(dir, gameVersion, loaderVersion);
-                case "forge", "neoforge" -> installForge(dir, gameVersion, loaderVersion, "neoforge".equals(kind));
-                default -> installVanilla(dir, gameVersion);
+        synchronized (lifecycle) {
+            String kind = loader == null ? "vanilla" : loader.toLowerCase(Locale.ROOT);
+            String id = freshId(name);
+            Path dir = root().resolve(id);
+            Files.createDirectories(dir);
+            try {
+                switch (kind) {
+                    case "fabric" -> installFabric(dir, gameVersion, loaderVersion);
+                    case "forge", "neoforge" -> installForge(dir, gameVersion, loaderVersion, "neoforge".equals(kind));
+                    default -> installVanilla(dir, gameVersion);
+                }
+                if (acceptEula) writeEula(dir);
+                writeMemory(dir, memoryMb);
+                writeMeta(dir, id, name, gameVersion, kind, loaderVersion, memoryMb);
+                return read(dir);
+            } catch (IOException e) {
+                deleteTree(dir);
+                throw e;
             }
-            if (acceptEula) writeEula(dir);
-            writeMemory(dir, memoryMb);
-            writeMeta(dir, id, name, gameVersion, kind, loaderVersion, memoryMb);
-            return read(dir);
-        } catch (IOException e) {
-            deleteTree(dir);
-            throw e;
         }
     }
 
     public void acceptEula(String id) throws IOException {
-        Path dir = dir(id);
-        writeEula(dir);
+        synchronized (lifecycle) {
+            writeEula(dir(id));
+        }
     }
 
     public void delete(String id) throws IOException {
-        stop(id);
-        deleteTree(dir(id));
+        synchronized (lifecycle) {
+            stop(id);
+            deleteTree(dir(id));
+        }
     }
 
     public boolean running(String id) {
@@ -100,27 +107,32 @@ public final class DedicatedServerManager {
     }
 
     public void start(String id, Consumer<String> listener) throws IOException {
-        if (running(id)) throw new IOException("服务器已经在运行");
-        Path dir = dir(id);
-        if (!eulaAccepted(dir)) throw new IOException("需要先同意 Minecraft EULA");
-        Installed meta = read(dir);
-        int memory = meta == null ? 2048 : meta.memoryMb;
-        String java = JavaRuntimeFinder.findJavaExecutable(config.getRuntimesDir());
-        if (java == null || java.isBlank()) throw new IOException("找不到 Java");
-        List<String> command = startCommand(dir, memory, java);
-        ProcessBuilder builder = new ProcessBuilder(command);
-        builder.directory(dir.toFile());
-        builder.redirectErrorStream(true);
-        Process process = builder.start();
-        running.put(id, process);
-        logs.put(id, new StringBuilder());
-        Thread reader = new Thread(() -> drain(id, process, listener), "pmcl-server-" + id);
-        reader.setDaemon(true);
-        reader.start();
+        synchronized (lifecycle) {
+            if (running(id)) throw new IOException("服务器已经在运行");
+            Path dir = dir(id);
+            if (!eulaAccepted(dir)) throw new IOException("需要先同意 Minecraft EULA");
+            Installed meta = read(dir);
+            int memory = meta == null ? 2048 : meta.memoryMb;
+            String java = JavaRuntimeFinder.findJavaExecutable(config.getRuntimesDir());
+            if (java == null || java.isBlank()) throw new IOException("找不到 Java");
+            List<String> command = startCommand(dir, memory, java);
+            ProcessBuilder builder = new ProcessBuilder(command);
+            builder.directory(dir.toFile());
+            builder.redirectErrorStream(true);
+            Process process = builder.start();
+            running.put(id, process);
+            logs.put(id, new StringBuilder());
+            Thread reader = new Thread(() -> drain(id, process, listener), "pmcl-server-" + id);
+            reader.setDaemon(true);
+            reader.start();
+        }
     }
 
     public void stop(String id) {
-        Process process = running.remove(id);
+        Process process;
+        synchronized (lifecycle) {
+            process = running.remove(id);
+        }
         if (process == null) return;
         process.destroy();
         try {
@@ -270,11 +282,17 @@ public final class DedicatedServerManager {
                     if (buffer.length() > 200_000) buffer.delete(0, 100_000);
                     buffer.append(line).append('\n');
                 }
-                if (listener != null) listener.accept(line);
+                if (listener != null) {
+                    try {
+                        listener.accept(line);
+                    } catch (RuntimeException ignored) {
+                        // 界面回调出错不能丢掉进程，否则停不掉，再启动还会再开一个
+                    }
+                }
             }
         } catch (IOException ignored) {
         } finally {
-            running.remove(id, process);
+            if (!process.isAlive()) running.remove(id, process);
         }
     }
 

@@ -730,6 +730,51 @@ public final class FriendManager implements AutoCloseable {
         sendJson(identity, friend, client, msg.toJson());
     }
 
+    /**
+     * 把一张送曲卡片发给已经连通的好友。
+     * 信道没开时不保存、不排队重试。
+     * @return {@code ok}、{@code offline}、{@code not_friend} 或 {@code empty}
+     */
+    public TrackDelivery sendTrack(String identity, FriendProtocol.TrackShare draft) {
+        if (identity == null || !store.isFriend(identity)) return new TrackDelivery("not_friend", null);
+        FriendProtocol.TrackShare clean = FriendProtocol.TrackShare.sanitize(draft);
+        if (clean == null) return new TrackDelivery("empty", null);
+        FriendChatClient client = activeClients.get(identity);
+        boolean open = chatServer.hasPeer(identity) || (client != null && client.isConnected());
+        if (!open) return new TrackDelivery("offline", null);
+        String msgId = clean.id == null || clean.id.isBlank() ? UUID.randomUUID().toString() : clean.id;
+        clean.id = msgId;
+        clean.ts = System.currentTimeMillis();
+        clean.from = identityManager.getIdentity().toString();
+        String json = clean.toJson();
+        boolean sent = chatServer.sendTo(identity, json);
+        if (!sent && client != null && client.isConnected()) sent = client.send(json);
+        if (!sent) return new TrackDelivery("offline", null);
+        String label = clean.playlist == null || clean.playlist.isBlank()
+                ? clean.tracks.get(0).title : clean.playlist;
+        store.addMessage(identity, msgId, label, clean.ts, true, null, null, json);
+        fireEvent(FriendEvent.Type.MESSAGE_RECEIVED, clean);
+        return new TrackDelivery("ok", clean);
+    }
+
+    /** 好友信道此刻能否把一张卡片送出去。 */
+    public boolean isFriendChannelOpen(String identity) {
+        if (identity == null || identity.isBlank()) return false;
+        if (chatServer.hasPeer(identity)) return true;
+        FriendChatClient client = activeClients.get(identity);
+        return client != null && client.isConnected();
+    }
+
+    public static final class TrackDelivery {
+        public final String code;
+        public final FriendProtocol.TrackShare share;
+
+        public TrackDelivery(String code, FriendProtocol.TrackShare share) {
+            this.code = code;
+            this.share = share;
+        }
+    }
+
     /** 本地聊天组。 */
     public List<FriendStore.GroupEntry> getGroups() {
         return store.getGroups();
@@ -1338,6 +1383,19 @@ public final class FriendManager implements AutoCloseable {
                     store.addMessage(channelIdentity, msg.id, msg.text, msg.timestamp, false);
                     fireEvent(FriendEvent.Type.MESSAGE_RECEIVED, msg);
                 }
+            }
+            case "track_share" -> {
+                if (!store.isFriend(channelIdentity)) return;
+                FriendProtocol.TrackShare incoming = FriendProtocol.TrackShare.fromJson(jsonLine);
+                FriendProtocol.TrackShare clean = FriendProtocol.TrackShare.sanitize(incoming);
+                if (clean == null) return;
+                clean.from = channelIdentity;
+                if (clean.id == null || clean.id.isBlank()) clean.id = UUID.randomUUID().toString();
+                if (clean.ts <= 0) clean.ts = System.currentTimeMillis();
+                String label = clean.playlist == null || clean.playlist.isBlank()
+                        ? clean.tracks.get(0).title : clean.playlist;
+                store.addMessage(channelIdentity, clean.id, label, clean.ts, false, null, null, clean.toJson());
+                fireEvent(FriendEvent.Type.MESSAGE_RECEIVED, clean);
             }
             case "friend_req" -> {
                 FriendProtocol.FriendRequest req = FriendProtocol.FriendRequest.fromJson(jsonLine);

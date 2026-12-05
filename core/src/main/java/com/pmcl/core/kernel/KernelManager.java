@@ -59,6 +59,12 @@ public final class KernelManager {
     private final Map<String, Health> health = new LinkedHashMap<>();
     /** 只串行化进程探测，不挡住列表、停用和另一次启动。 */
     private final Object bootLock = new Object();
+    /** 同一个内核的替换、删除和启用串行进行，不同内核互不等待。 */
+    private final Map<String, Object> treeLocks = new HashMap<>();
+    /** 正在执行 launch 的次数。替换或删除要等它归零，避免把目录从写入中的启动底下抽走。 */
+    private final Object flightLock = new Object();
+    private final Map<String, Integer> flights = new HashMap<>();
+    private final Set<String> frozen = new HashSet<>();
 
     public KernelManager(Path root) {
         this.root = root;
@@ -138,13 +144,24 @@ public final class KernelManager {
         }
     }
 
-    public synchronized void remove(String id) throws KernelException, IOException {
-        KernelManifest manifest = require(id);
-        stopLocked(manifest.getId());
-        enabled.remove(manifest.getId());
-        health.remove(manifest.getId());
-        saveState();
-        deleteTree(kernelDir(manifest.getId()));
+    public void remove(String id) throws KernelException, IOException {
+        if (id == null || id.isBlank()) throw new KernelException("unknown_kernel");
+        synchronized (lockFor(id)) {
+            freeze(id);
+            try {
+                awaitFlights(id);
+                synchronized (this) {
+                    KernelManifest manifest = require(id);
+                    stopLocked(manifest.getId());
+                    enabled.remove(manifest.getId());
+                    health.remove(manifest.getId());
+                    saveState();
+                }
+                deleteTree(kernelDir(id));
+            } finally {
+                thaw(id);
+            }
+        }
     }
 
     /** 启动已启用的内核。单个失败不影响其余内核。探测进程时不占着管理器锁。 */
@@ -269,25 +286,32 @@ public final class KernelManager {
     }
 
     /**
-     * 先把正在使用的 data 放进新目录，再改名换上。
+     * 先等这次内核上还没返回的启动写完，再停掉旧进程，把正在使用的 data 放进新目录，然后改名换上。
      * 拷贝失败时旧目录还在原处。改名失败时只把旧目录移回去，不删除它。
      */
     private void publishInstall(Staged staged) throws IOException {
         String id = staged.manifest.getId();
         Path dest = kernelDir(id);
-        synchronized (bootLock) {
-            boolean wasRunning;
-            synchronized (this) {
-                wasRunning = running.containsKey(id);
-                stopLocked(id);
-            }
+        synchronized (lockFor(id)) {
+            freeze(id);
+            boolean wasRunning = false;
             try {
+                synchronized (this) {
+                    wasRunning = running.containsKey(id);
+                }
+                awaitFlights(id);
+                synchronized (this) {
+                    wasRunning = running.containsKey(id) || wasRunning;
+                    stopLocked(id);
+                }
                 adoptData(dest, staged.directory);
                 swapRenames(dest, staged, id);
             } catch (IOException | RuntimeException e) {
                 if (wasRunning) restartStopped(id);
                 if (e instanceof IOException io) throw io;
                 throw new IOException(e.getMessage() == null ? "kernel replace failed" : e.getMessage(), e);
+            } finally {
+                thaw(id);
             }
         }
     }
@@ -357,31 +381,33 @@ public final class KernelManager {
     private void activate(KernelManifest manifest) {
         Running started = null;
         KernelException failure = null;
-        synchronized (bootLock) {
-            try {
-                started = boot(manifest);
-            } catch (KernelException e) {
-                failure = e;
-            }
-        }
-        synchronized (this) {
-            String id = manifest.getId();
-            if (!enabled.contains(id) || failure != null || started == null) {
-                discard(started);
-                if (!enabled.contains(id)) {
-                    stopLocked(id);
-                    health.put(id, new Health(HEALTH_DISABLED, ""));
-                } else if (!running.containsKey(id)) {
-                    String code = failure != null && HEALTH_MISSING_RUNTIME.equals(failure.code())
-                            ? HEALTH_MISSING_RUNTIME : HEALTH_FAILED;
-                    String detail = failure == null ? "" : (failure.detail().isEmpty() ? failure.code() : failure.detail());
-                    health.put(id, new Health(code, detail));
+        synchronized (lockFor(manifest.getId())) {
+            synchronized (bootLock) {
+                try {
+                    started = boot(manifest);
+                } catch (KernelException e) {
+                    failure = e;
                 }
-                return;
             }
-            Running previous = running.put(id, started);
-            health.put(id, new Health(HEALTH_READY, ""));
-            if (previous != null && previous != started) release(previous);
+            synchronized (this) {
+                String id = manifest.getId();
+                if (!enabled.contains(id) || failure != null || started == null) {
+                    discard(started);
+                    if (!enabled.contains(id)) {
+                        stopLocked(id);
+                        health.put(id, new Health(HEALTH_DISABLED, ""));
+                    } else if (!running.containsKey(id)) {
+                        String code = failure != null && HEALTH_MISSING_RUNTIME.equals(failure.code())
+                                ? HEALTH_MISSING_RUNTIME : HEALTH_FAILED;
+                        String detail = failure == null ? "" : (failure.detail().isEmpty() ? failure.code() : failure.detail());
+                        health.put(id, new Health(code, detail));
+                    }
+                    return;
+                }
+                Running previous = running.put(id, started);
+                health.put(id, new Health(HEALTH_READY, ""));
+                if (previous != null && previous != started) release(previous);
+            }
         }
     }
 
@@ -470,6 +496,7 @@ public final class KernelManager {
             if (!helloOk(line)) {
                 throw new KernelException("probe_failed", shortText(line));
             }
+            drainLater(process.getInputStream());
             Running started = Running.process(process);
             process = null;
             return started;
@@ -490,6 +517,17 @@ public final class KernelManager {
     private Process launchJavaGame(KernelManifest manifest, List<String> command, Path directory,
                                    Map<String, String> env, Path appendLog,
                                    boolean discardOutput) throws KernelException {
+        beginFlight(manifest.getId());
+        try {
+            return launchJavaGameHeld(manifest, command, directory, env, appendLog, discardOutput);
+        } finally {
+            endFlight(manifest.getId());
+        }
+    }
+
+    private Process launchJavaGameHeld(KernelManifest manifest, List<String> command, Path directory,
+                                       Map<String, String> env, Path appendLog,
+                                       boolean discardOutput) throws KernelException {
         Running current;
         synchronized (this) {
             current = running.get(manifest.getId());
@@ -551,6 +589,17 @@ public final class KernelManager {
     private Process launchNativeGame(KernelManifest manifest, List<String> command, Path directory,
                                      Map<String, String> env, Path appendLog,
                                      boolean discardOutput) throws KernelException, IOException {
+        beginFlight(manifest.getId());
+        try {
+            return launchNativeGameHeld(manifest, command, directory, env, appendLog, discardOutput);
+        } finally {
+            endFlight(manifest.getId());
+        }
+    }
+
+    private Process launchNativeGameHeld(KernelManifest manifest, List<String> command, Path directory,
+                                         Map<String, String> env, Path appendLog,
+                                         boolean discardOutput) throws KernelException, IOException {
         Path dir = kernelDir(manifest.getId());
         Path artifact = resolveInside(dir, manifest.getArtifact());
         if (!Files.isRegularFile(artifact)) throw new KernelException("missing_artifact");
@@ -765,6 +814,54 @@ public final class KernelManager {
         return builder.toString();
     }
 
+    private Object lockFor(String id) {
+        synchronized (this) {
+            return treeLocks.computeIfAbsent(id, key -> new Object());
+        }
+    }
+
+    /** 替换或删除开始后，新的启动直接失败，已经进入 launch 的那次可以写完。 */
+    private void freeze(String id) {
+        synchronized (flightLock) {
+            frozen.add(id);
+        }
+    }
+
+    private void thaw(String id) {
+        synchronized (flightLock) {
+            frozen.remove(id);
+            flightLock.notifyAll();
+        }
+    }
+
+    private void beginFlight(String id) throws KernelException {
+        synchronized (flightLock) {
+            if (frozen.contains(id)) throw new KernelException("launch_failed", "stopping");
+            flights.merge(id, 1, Integer::sum);
+        }
+    }
+
+    private void endFlight(String id) {
+        synchronized (flightLock) {
+            Integer left = flights.computeIfPresent(id, (key, value) -> value - 1);
+            if (left == null || left <= 0) flights.remove(id);
+            flightLock.notifyAll();
+        }
+    }
+
+    private void awaitFlights(String id) throws IOException {
+        synchronized (flightLock) {
+            while (flights.getOrDefault(id, 0) > 0) {
+                try {
+                    flightLock.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("kernel launch interrupted");
+                }
+            }
+        }
+    }
+
     private void stopLocked(String id) {
         Running current = running.remove(id);
         if (current != null) release(current);
@@ -922,7 +1019,13 @@ public final class KernelManager {
             for (Path path : walk.toList()) {
                 if (Files.isSymbolicLink(path)) continue;
                 Path rel = source.relativize(path);
-                Path target = dest.resolve(rel);
+                if (rel.toString().isEmpty()) {
+                    if (Files.isDirectory(path)) Files.createDirectories(dest);
+                    continue;
+                }
+                if (KernelManifest.isUnsafeRelative(rel.toString().replace('\\', '/'))) continue;
+                Path target = dest.resolve(rel).normalize();
+                if (!target.startsWith(dest.normalize())) continue;
                 if (Files.isDirectory(path)) Files.createDirectories(target);
                 else if (Files.isRegularFile(path)) {
                     Files.createDirectories(target.getParent());
@@ -950,38 +1053,36 @@ public final class KernelManager {
                 System.err.println("[Kernel] 清掉未完成的安装目录失败: " + e.getMessage());
             }
         }
-        Map<String, Path> newest = new HashMap<>();
-        Map<String, Long> nanos = new HashMap<>();
-        List<Path> retiredDirs = new ArrayList<>();
+        Map<String, List<Path>> retiredById = new HashMap<>();
         for (Path dir : children) {
             if (!Files.exists(dir)) continue;
-            String name = dir.getFileName().toString();
-            String id = dottedKernelId(name, ".pmcl-retired-");
+            String id = dottedKernelId(dir.getFileName().toString(), ".pmcl-retired-");
             if (id == null) continue;
-            retiredDirs.add(dir);
-            long nano = Long.parseUnsignedLong(name.substring(name.lastIndexOf('-') + 1));
-            Long known = nanos.get(id);
-            if (known == null || Long.compareUnsigned(nano, known) > 0) {
-                nanos.put(id, nano);
-                newest.put(id, dir);
-            }
+            retiredById.computeIfAbsent(id, key -> new ArrayList<>()).add(dir);
         }
-        for (Map.Entry<String, Path> entry : newest.entrySet()) {
-            Path retired = entry.getValue();
+        for (Map.Entry<String, List<Path>> entry : retiredById.entrySet()) {
             String id = entry.getKey();
+            List<Path> dirs = entry.getValue();
+            dirs.sort((a, b) -> Long.compareUnsigned(retiredNano(b), retiredNano(a)));
+            Path chosen = null;
+            for (Path dir : dirs) {
+                if (sameKernel(dir, id)) {
+                    chosen = dir;
+                    break;
+                }
+            }
+            if (chosen == null) continue;
             Path live = kernelDir(id);
             try {
-                if (!sameKernel(retired, id)) continue;
                 if (!readableManifest(live)) {
-                    restoreRetired(live, retired);
+                    restoreRetired(live, chosen);
                 } else {
-                    mergeMissing(retired.resolve("data"), live.resolve("data"));
-                    deleteTree(retired);
+                    mergeMissing(chosen.resolve("data"), live.resolve("data"));
+                    deleteTree(chosen);
                 }
                 if (!readableManifest(live)) continue;
-                for (Path other : retiredDirs) {
-                    if (other.equals(retired) || !Files.exists(other)) continue;
-                    if (!id.equals(dottedKernelId(other.getFileName().toString(), ".pmcl-retired-"))) continue;
+                for (Path other : dirs) {
+                    if (!Files.exists(other)) continue;
                     deleteTree(other);
                 }
             } catch (IOException e) {
@@ -1031,7 +1132,11 @@ public final class KernelManager {
         try (var walk = Files.walk(source)) {
             for (Path path : walk.toList()) {
                 if (Files.isSymbolicLink(path)) continue;
-                Path target = dest.resolve(source.relativize(path));
+                Path rel = source.relativize(path);
+                if (rel.toString().isEmpty()) continue;
+                if (KernelManifest.isUnsafeRelative(rel.toString().replace('\\', '/'))) continue;
+                Path target = dest.resolve(rel).normalize();
+                if (!target.startsWith(dest.normalize())) continue;
                 if (Files.isDirectory(path)) {
                     Files.createDirectories(target);
                 } else if (Files.isRegularFile(path) && !Files.exists(target)) {
@@ -1057,6 +1162,18 @@ public final class KernelManager {
             return id.equals(KernelManifest.read(dir.resolve(KernelManifest.FILE_NAME)).getId());
         } catch (IOException | KernelException e) {
             return false;
+        }
+    }
+
+    /** {@code .pmcl-retired-<id>-<数字>} 的数字后缀。解析不了时当成最旧的一份。 */
+    private static long retiredNano(Path dir) {
+        String name = dir.getFileName().toString();
+        int dash = name.lastIndexOf('-');
+        if (dash < 0 || dash >= name.length() - 1) return 0L;
+        try {
+            return Long.parseUnsignedLong(name.substring(dash + 1));
+        } catch (RuntimeException e) {
+            return 0L;
         }
     }
 
