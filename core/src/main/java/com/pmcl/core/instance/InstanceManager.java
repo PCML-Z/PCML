@@ -123,8 +123,15 @@ public final class InstanceManager {
             Path legacyMarker = instanceDir.resolve(LEGACY_MODPACK_MARKER);
 
             if (Files.exists(newMarker)) {
-                String json = Files.readString(newMarker, java.nio.charset.StandardCharsets.UTF_8);
-                return InstanceInfo.fromJson(json, instanceDir);
+                try {
+                    String json = Files.readString(newMarker, java.nio.charset.StandardCharsets.UTF_8);
+                    return InstanceInfo.fromJson(json, instanceDir);
+                } catch (Exception e) {
+                    System.err.println("[InstanceManager] 实例标记无法解析，已保留原文件 "
+                            + newMarker + ": " + e.getMessage());
+                    com.pmcl.core.util.FileUtils.copyCorruptSibling(newMarker);
+                    return fallbackWithoutOverwrite(instanceDir, legacyMarker);
+                }
             }
             if (Files.exists(legacyMarker)) {
                 String json = Files.readString(legacyMarker, java.nio.charset.StandardCharsets.UTF_8);
@@ -144,9 +151,7 @@ public final class InstanceManager {
                 if (isGeneratedInstanceId(dirName)) return null;
                 // M64: 基于目录绝对路径生成稳定 UUID（nameUUIDFromBytes），
                 // 避免每次扫描生成新 UUID 导致 UI 认为新实例出现
-                String stableId = UUID.nameUUIDFromBytes(
-                    instanceDir.toAbsolutePath().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)
-                ).toString();
+                String stableId = InstanceInfo.stableIdFor(instanceDir);
                 InstanceInfo info = new InstanceInfo(stableId,
                     dirName, dirName, InstanceInfo.Type.CUSTOM);
                 info.setInstanceDir(instanceDir);
@@ -164,6 +169,29 @@ public final class InstanceManager {
                     + instanceDir + ": " + e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * instance.json 损坏时仍让实例出现在列表里，但不写回。
+     * 能读 modpack.json 就用它；否则只根据目录给出一个稳定条目。
+     */
+    private InstanceInfo fallbackWithoutOverwrite(Path instanceDir, Path legacyMarker) {
+        if (Files.exists(legacyMarker)) {
+            try {
+                String json = Files.readString(legacyMarker, java.nio.charset.StandardCharsets.UTF_8);
+                return InstanceInfo.fromModpackJson(json, instanceDir);
+            } catch (Exception e) {
+                System.err.println("[InstanceManager] 旧整合包标记也无法解析 "
+                        + legacyMarker + ": " + e.getMessage());
+            }
+        }
+        if (!Files.isDirectory(instanceDir.resolve("mods"))) return null;
+        String dirName = instanceDir.getFileName().toString();
+        if (isGeneratedInstanceId(dirName)) return null;
+        InstanceInfo info = new InstanceInfo(InstanceInfo.stableIdFor(instanceDir),
+                dirName, dirName, InstanceInfo.Type.CUSTOM);
+        info.setInstanceDir(instanceDir);
+        return info;
     }
 
     /**

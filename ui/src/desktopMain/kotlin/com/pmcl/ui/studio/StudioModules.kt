@@ -84,7 +84,9 @@ internal val studioModules: List<StudioModule> = listOf(
     StudioModule("multiplayer", "nav.multiplayer", PmclIcons.Multiplayer, Tiles.Sky, SecondaryNavRegistry.multiplayer.sections) { vm, s ->
         MultiplayerPage(vm, s ?: SecondaryNavRegistry.multiplayer.sections.first().id)
     },
-    StudioModule("servers", "nav.servers", PmclIcons.Servers, Tiles.Slate, emptyList()) { vm, _ -> ServersPage(vm) },
+    StudioModule("servers", "nav.servers", PmclIcons.Servers, Tiles.Slate, SecondaryNavRegistry.servers.sections) { vm, s ->
+        ServersPage(vm, s ?: SecondaryNavRegistry.servers.sections.first().id)
+    },
     StudioModule("friends", "nav.friends", PmclIcons.Friends, Tiles.Purple, SecondaryNavRegistry.friends.sections) { vm, s ->
         FriendPage(vm, s ?: SecondaryNavRegistry.friends.sections.first().id)
     },

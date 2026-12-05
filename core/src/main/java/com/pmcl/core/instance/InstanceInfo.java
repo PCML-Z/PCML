@@ -67,13 +67,15 @@ public final class InstanceInfo {
     }
 
     /** 从 JSON 加载实例元数据。
-     *  M63 修复：必填字段缺失时返回 null 而非 NPE，由调用方决定如何处理。
+     * 缺 instanceId 时按实例目录生成稳定编号，避免每次扫描都变成一个新实例。
+     * name 缺失时用目录名。
      */
     public static InstanceInfo fromJson(String json, Path instanceDir) {
         JsonObject o = JsonParser.parseString(json).getAsJsonObject();
         String id = o.has("instanceId") && !o.get("instanceId").isJsonNull()
-                ? o.get("instanceId").getAsString() : UUID.randomUUID().toString();
-        // M63: name 字段缺失时使用目录名作为回退，而非 NPE
+                ? o.get("instanceId").getAsString() : "";
+        // 缺 id 时按目录生成稳定 UUID。随机 UUID 会让同一次扫描里的实例每次都像新的。
+        if (id.isBlank()) id = stableIdFor(instanceDir);
         String name = o.has("name") && !o.get("name").isJsonNull()
                 ? o.get("name").getAsString()
                 : (instanceDir != null ? instanceDir.getFileName().toString() : "Unknown");
@@ -100,6 +102,12 @@ public final class InstanceInfo {
         return info;
     }
 
+    /** 同一目录每次得到同一个实例 id。 */
+    public static String stableIdFor(Path instanceDir) {
+        String key = instanceDir == null ? "" : instanceDir.toAbsolutePath().normalize().toString();
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
     /** 兼容旧版 modpack.json 格式转换 */
     public static InstanceInfo fromModpackJson(String json, Path instanceDir) {
         JsonObject o = JsonParser.parseString(json).getAsJsonObject();
@@ -116,9 +124,7 @@ public final class InstanceInfo {
             baseVersionId = resolveInstalledBaseVersionId(
                     versionsDir, gameVersion, loader, loaderVersion);
         }
-        String id = UUID.nameUUIDFromBytes(
-                instanceDir.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8)
-        ).toString();
+        String id = stableIdFor(instanceDir);
         InstanceInfo info = new InstanceInfo(id, name, baseVersionId, Type.MODPACK);
         info.loader = loader;
         info.loaderVersion = loaderVersion;

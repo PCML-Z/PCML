@@ -75,7 +75,10 @@ import com.pmcl.core.i18n.I18n
 import com.pmcl.core.instance.InstanceInfo
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.viewmodel.LauncherViewModel
+import com.pmcl.ui.page.LocalServerSection
+import com.pmcl.ui.page.OPanelManagePage
 import com.pmcl.ui.page.PremiumConsentDialog
+import com.pmcl.ui.page.RealmsSection
 import com.pmcl.ui.viewmodel.isMicrosoftConsentAccepted
 import com.pmcl.ui.viewmodel.acceptMicrosoftConsentThenLogin
 import com.pmcl.ui.viewmodel.addExternalAuthServer
@@ -696,6 +699,20 @@ private fun TimeMachineSettingsPanel(ctx: ModuleCtx, initial: TimeMachine.Settin
 @Composable
 internal fun ServersModule(ctx: ModuleCtx) {
     val vm = ctx.vm
+    when (ctx.section) {
+        "local" -> {
+            Box(Modifier.fillMaxSize().padding(16.dp)) { LocalServerSection(vm, Modifier.fillMaxSize()) }
+            return
+        }
+        "realms" -> {
+            Box(Modifier.fillMaxSize().padding(16.dp)) { RealmsSection(vm, Modifier.fillMaxSize()) }
+            return
+        }
+        "opanel" -> {
+            Box(Modifier.fillMaxSize().padding(16.dp)) { OPanelManagePage(vm, Modifier.fillMaxSize()) }
+            return
+        }
+    }
     val p = LocalStudio.current
     val servers by vm.favoriteServers.collectAsState()
     val statuses by vm.serverStatuses.collectAsState()

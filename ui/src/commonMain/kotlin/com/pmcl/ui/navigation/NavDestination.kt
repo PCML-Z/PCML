@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
  * 顶层导航目标（一级侧边栏）。
  *
  * 功能较多的入口钻入二级侧边栏（见 [SecondaryNavRegistry]）：
- * - Settings / Download / Content / Statistics / Multiplayer / Accounts / Saves / Plugins / Music
+ * - Settings / Download / Content / Statistics / Multiplayer / Servers / Accounts / Saves / Plugins / Music
  */
 sealed class NavDestination(val route: String, val labelKey: String) {
     val icon: ImageVector

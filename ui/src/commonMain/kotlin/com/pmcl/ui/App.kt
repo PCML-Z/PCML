@@ -519,7 +519,10 @@ private fun LauncherPageBody(vm: LauncherViewModel, current: NavTarget, sectionI
                 vm,
                 sectionId = sectionId ?: SecondaryNavRegistry.multiplayer.sections.first().id
             )
-            NavDestination.Servers     -> ServersPage(vm)
+            NavDestination.Servers     -> ServersPage(
+                vm,
+                sectionId = sectionId ?: SecondaryNavRegistry.servers.sections.first().id
+            )
             NavDestination.Friends     -> FriendPage(
                 vm,
                 sectionId = sectionId ?: SecondaryNavRegistry.friends.sections.first().id
@@ -1491,6 +1494,8 @@ private fun MainWindowContent(
                 ?: SecondaryNavRegistry.statistics.sections.first().id
             "multiplayer" -> SecondaryNavRegistry.multiplayer.sections.getOrNull(tabIndex)?.id
                 ?: SecondaryNavRegistry.multiplayer.sections.first().id
+            "servers" -> SecondaryNavRegistry.servers.sections.getOrNull(tabIndex)?.id
+                ?: SecondaryNavRegistry.servers.sections.first().id
             "accounts" -> SecondaryNavRegistry.accounts.sections.getOrNull(tabIndex)?.id
                 ?: SecondaryNavRegistry.accounts.sections.first().id
             "saves" -> SecondaryNavRegistry.savesSectionId(tabIndex)

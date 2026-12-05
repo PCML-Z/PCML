@@ -353,20 +353,18 @@ public final class AuthService {
                     } catch (IllegalArgumentException ex) {
                         accountType = Account.AccountType.OFFLINE;
                     }
-                    String encRefresh = o.has("msRefreshToken") && !o.get("msRefreshToken").isJsonNull()
-                            ? o.get("msRefreshToken").getAsString() : "";
+                    String encRefresh = text(o, "msRefreshToken");
                     String msRefresh = encRefresh.isEmpty() ? "" : TokenEncryptor.decrypt(encRefresh);
                     long expiresAt = 0L;
                     if (o.has("expiresAt") && !o.get("expiresAt").isJsonNull()) {
                         try { expiresAt = o.get("expiresAt").getAsLong(); } catch (Throwable ignored) {}
                     }
-                    String accessToken = TokenEncryptor.decrypt(
-                            o.has("accessToken") && !o.get("accessToken").isJsonNull() ? o.get("accessToken").getAsString() : "");
-                    if (accessToken == null) {
-                        // P2-1: 不再静默跳过，记录到 corruptedAccounts 供 UI 提示用户重新登录
-                        String uname = o.has("username") && !o.get("username").isJsonNull()
-                                ? o.get("username").getAsString() : "(unknown)";
-                        System.err.println("[AuthService] 账号 accessToken 解密失败，已记录: " + uname);
+                    String accessToken = TokenEncryptor.decrypt(text(o, "accessToken"));
+                    if (tokenUnreadable(text(o, "accessToken")) || tokenUnreadable(encRefresh)) {
+                        // 解密失败的条目先留在磁盘上。下次保存会原样写回，不能只留下用户名。
+                        String uname = text(o, "username");
+                        if (uname.isEmpty()) uname = "(unknown)";
+                        System.err.println("[AuthService] 账号凭据无法解密，已保留原记录: " + uname);
                         corrupted.add(uname);
                         continue;
                     }
@@ -403,7 +401,10 @@ public final class AuthService {
                 root.addProperty("selected", store.getSelectedUuid());
             }
             JsonArray arr = new JsonArray();
+            java.util.Set<String> written = new java.util.HashSet<>();
+            List<JsonObject> preserved = unreadableAccountEntries(file);
             for (Account a : store.getAccounts()) {
+                if (a.getUuid() != null) written.add(a.getUuid());
                 JsonObject o = new JsonObject();
                 o.addProperty("uuid", a.getUuid());
                 o.addProperty("username", a.getUsername());
@@ -440,6 +441,11 @@ public final class AuthService {
                 }
                 arr.add(o);
             }
+            for (JsonObject raw : preserved) {
+                String uuid = text(raw, "uuid");
+                if (!uuid.isEmpty() && written.contains(uuid)) continue;
+                arr.add(raw);
+            }
             root.add("accounts", arr);
             Files.createDirectories(file.getParent());
             // 唯一 tmp，避免并发 save 争用 accounts.json.tmp
@@ -460,6 +466,47 @@ public final class AuthService {
                     try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
                 }
             }
+        }
+    }
+
+    /**
+     * 读出无法解密的账号原文。保存时把它们接回去。
+     * 整个文件都读不了时先复制一份，再允许这次保存替换原文件。
+     */
+    private List<JsonObject> unreadableAccountEntries(Path file) {
+        if (file == null || !Files.exists(file)) return List.of();
+        JsonObject root;
+        try {
+            root = JsonParser.parseString(Files.readString(file, java.nio.charset.StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+        } catch (Throwable t) {
+            System.err.println("[AuthService] 保存前无法合并旧账号文件，已保留副本: " + t.getMessage());
+            com.pmcl.core.util.FileUtils.copyCorruptSibling(file);
+            return List.of();
+        }
+        if (!root.has("accounts") || !root.get("accounts").isJsonArray()) return List.of();
+        List<JsonObject> kept = new ArrayList<>();
+        for (JsonElement element : root.getAsJsonArray("accounts")) {
+            if (!element.isJsonObject()) continue;
+            JsonObject account = element.getAsJsonObject();
+            if (tokenUnreadable(text(account, "accessToken")) || tokenUnreadable(text(account, "msRefreshToken"))) {
+                kept.add(account);
+            }
+        }
+        return kept;
+    }
+
+    /** 空凭据不算损坏。只有加密串解不开时才要原样保留。 */
+    private static boolean tokenUnreadable(String stored) {
+        return stored != null && !stored.isEmpty() && TokenEncryptor.decrypt(stored) == null;
+    }
+
+    private static String text(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return "";
+        try {
+            return obj.get(key).getAsString();
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.multiplayer.ServerPinger
+import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
@@ -67,19 +68,22 @@ import com.pmcl.ui.util.decodeSampledBitmap
 import java.util.Base64
 
 @Composable
-fun ServersPage(vm: LauncherViewModel) {
+fun ServersPage(vm: LauncherViewModel, sectionId: String = "list") {
     // 实时检测：进入页面即刷新当前网络归属（VM 后台亦持续刷新），结果经 StateFlow 推送
     val restrictedState by vm.serverConnectionRestricted.collectAsState()
     val restricted = restrictedState == true
     LaunchedEffect(Unit) { vm.refreshCompliance() }
-    // 受限时不再加载/测速收藏服务器
-    LaunchedEffect(restricted) {
-        if (!restricted) {
+    val section = when (sectionId) {
+        "local", "realms", "opanel" -> sectionId
+        else -> "list"
+    }
+    // 受限时不再加载/测速收藏服务器。切回列表时再测一次。
+    LaunchedEffect(restricted, section) {
+        if (!restricted && section == "list") {
             vm.loadFavoriteServers()
             vm.pingAllServersFull()
         }
     }
-    var section by remember { mutableStateOf("list") }
 
     val servers by vm.favoriteServers.collectAsState()
     val statuses by vm.serverStatuses.collectAsState()
@@ -87,16 +91,16 @@ fun ServersPage(vm: LauncherViewModel) {
     var showAddDialog by remember { mutableStateOf(false) }
     var editIndex by remember { mutableStateOf<Int?>(null) }
     var deleteIndex by remember { mutableStateOf<Int?>(null) }
+    val sectionTitleKey = when (section) {
+        "local" -> "servers.section.local"
+        "realms" -> "servers.section.realms"
+        "opanel" -> "servers.section.opanel"
+        else -> "servers.title"
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(I18n.t("servers.title"), style = MaterialTheme.typography.titleLarge,
-                 fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { section = "list" }) { Text(I18n.t("servers.title")) }
-            TextButton(onClick = { section = "local" }) { Text(I18n.t("servers.section.local")) }
-            TextButton(onClick = { section = "realms" }) { Text(I18n.t("servers.section.realms")) }
-            TextButton(onClick = { section = "opanel" }) { Text(I18n.t("servers.section.opanel")) }
+            TypewriterTitle(I18n.t(sectionTitleKey), modifier = Modifier.weight(1f))
             if (section == "list" && !restricted) {
                 IconButton(
                     onClick = { vm.pingAllServersFull() },
@@ -111,7 +115,7 @@ fun ServersPage(vm: LauncherViewModel) {
                 }
             }
         }
-        // 受限且停留在「服务器列表」分页：用大字提示替换列表（OPanel 管理标签仍保留可点）
+        // 受限且停留在服务器列表：用大字提示替换列表。本地开服和 OPanel 仍可从二级侧栏进入。
         if (!(restricted && section == "list")) {
             Text(
                 if (section == "opanel") I18n.t("servers.opanel.hint")
@@ -683,7 +687,6 @@ fun RealmsSection(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(I18n.t("servers.section.realms"), fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { vm.refreshRealms() }) { Text(I18n.t("common.refresh")) }
         }

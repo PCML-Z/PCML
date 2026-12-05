@@ -130,6 +130,17 @@ object SecondaryNavRegistry {
         )
     )
 
+    val servers = SecondaryNavSpec(
+        parentRoute = "servers",
+        parentLabelKey = "nav.servers",
+        sections = listOf(
+            SecondarySection("list", "servers.title") { PmclIcons.Servers },
+            SecondarySection("local", "servers.section.local") { PmclIcons.Terminal },
+            SecondarySection("realms", "servers.section.realms") { PmclIcons.Globe },
+            SecondarySection("opanel", "servers.section.opanel") { PmclIcons.Key },
+        )
+    )
+
     val friends = SecondaryNavSpec(
         parentRoute = "friends",
         parentLabelKey = "nav.friends",
@@ -153,7 +164,7 @@ object SecondaryNavRegistry {
     )
 
     private val byRoute = listOf(
-        settings, download, content, statistics, multiplayer, accounts, saves, plugins, music, friends
+        settings, download, content, statistics, multiplayer, servers, accounts, saves, plugins, music, friends
     ).associateBy { it.parentRoute }
 
     fun savesSectionId(tabIndex: Int): String =

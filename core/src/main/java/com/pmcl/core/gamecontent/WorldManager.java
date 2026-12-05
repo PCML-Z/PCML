@@ -210,26 +210,31 @@ public final class WorldManager {
             String stamp = java.time.LocalDateTime.now()
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
             Path zip = backupsDir.resolve(world.getName() + "-" + stamp + ".zip");
-            try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
-                Files.walkFileTree(world.getDir(), new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                        // 跳过 Minecraft 运行时锁文件，避免读取正在运行的世界时失败
-                        String fileName = file.getFileName().toString();
-                        if ("session.lock".equals(fileName)) return FileVisitResult.CONTINUE;
-                        String rel = world.getDir().relativize(file).toString().replace(File.separatorChar, '/');
-                        zos.putNextEntry(new ZipEntry(rel));
-                        Files.copy(file, zos);
-                        zos.closeEntry();
-                        return FileVisitResult.CONTINUE;
-                    }
-                    @Override
-                    public FileVisitResult visitFileFailed(Path file, IOException exc) {
-                        // 单个文件访问失败（权限/符号链接/占用）不应中断整个备份
-                        System.err.println("[WorldManager] 备份时跳过无法访问的文件: " + file + " - " + exc.getMessage());
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
+            try {
+                try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+                    Files.walkFileTree(world.getDir(), new SimpleFileVisitor<>() {
+                        @Override
+                        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                            // 跳过 Minecraft 运行时锁文件，避免读取正在运行的世界时失败
+                            String fileName = file.getFileName().toString();
+                            if ("session.lock".equals(fileName)) return FileVisitResult.CONTINUE;
+                            String rel = world.getDir().relativize(file).toString().replace(File.separatorChar, '/');
+                            zos.putNextEntry(new ZipEntry(rel));
+                            Files.copy(file, zos);
+                            zos.closeEntry();
+                            return FileVisitResult.CONTINUE;
+                        }
+                        @Override
+                        public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                            // 单个文件访问失败（权限/符号链接/占用）不应中断整个备份
+                            System.err.println("[WorldManager] 备份时跳过无法访问的文件: " + file + " - " + exc.getMessage());
+                            return FileVisitResult.CONTINUE;
+                        }
+                    });
+                }
+            } catch (IOException e) {
+                try { Files.deleteIfExists(zip); } catch (IOException ignored) {}
+                throw e;
             }
             return zip;
         }
@@ -245,6 +250,15 @@ public final class WorldManager {
                 throw new IOException("非法世界名: " + worldName);
             }
             Files.createDirectories(root);
+            Path previous = target.resolveSibling(worldName + ".bak");
+            if (Files.exists(previous) && !Files.exists(target)) {
+                // 上次恢复在挪走原世界后中断，原世界还在 .bak 里。
+                try {
+                    Files.move(previous, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    Files.move(previous, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
             // 先解压到临时暂存目录，成功后再替换原世界，避免解压中途失败导致原存档丢失
             Path staging = target.resolveSibling(worldName + ".restoring");
             // 清理上次失败残留的暂存目录
@@ -255,7 +269,7 @@ public final class WorldManager {
                     com.pmcl.core.util.SafeZipExtractor.extractStreamSafely(zis, staging, null);
                 }
                 // 解压成功，原子替换原世界（先备份 target→bak，move staging→target，成功后删 bak，失败恢复）
-                Path bak = target.resolveSibling(worldName + ".bak");
+                Path bak = target.resolveSibling(worldName + ".bak." + java.util.UUID.randomUUID());
                 if (Files.exists(target)) {
                     try {
                         Files.move(target, bak, java.nio.file.StandardCopyOption.ATOMIC_MOVE);

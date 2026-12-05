@@ -62,7 +62,7 @@ private fun writeMusicFile(file: File, text: String) {
         return
     }
     file.parentFile?.mkdirs()
-    val tmp = File(file.parentFile, file.name + ".tmp")
+    val tmp = File(file.parentFile, file.name + ".tmp." + UUID.randomUUID())
     tmp.writeText(text)
     val tmpPath = tmp.toPath()
     val path = file.toPath()
