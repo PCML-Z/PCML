@@ -1,5 +1,23 @@
 rootProject.name = "pmcl"
 
+// 安装包只打入当前系统的 FFmpeg。fat jar 再用全部分类器补齐，供 java -jar 跨平台运行。
+val pmclOs = System.getProperty("os.name").lowercase()
+val pmclArch = System.getProperty("os.arch").lowercase()
+gradle.extra["pmclFfmpegClassifier"] = when {
+    pmclOs.contains("mac") && (pmclArch.contains("aarch64") || pmclArch.contains("arm")) -> "macosx-arm64"
+    pmclOs.contains("mac") -> "macosx-x86_64"
+    pmclOs.contains("windows") -> "windows-x86_64"
+    pmclArch.contains("aarch64") || pmclArch.contains("arm") -> "linux-arm64"
+    else -> "linux-x86_64"
+}
+gradle.extra["pmclFfmpegClassifiers"] = listOf(
+    "macosx-arm64",
+    "macosx-x86_64",
+    "windows-x86_64",
+    "linux-x86_64",
+    "linux-arm64"
+)
+
 // M4 修复：通过 -Ppmcl.useAliyunMirror=false 或 ~/.gradle/gradle.properties 切换镜像顺序
 // 默认 true（中国网络环境友好），国际用户设置为 false 切换为官方源优先
 pluginManagement {

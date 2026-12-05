@@ -25,6 +25,89 @@ fun nativePackageVersion(raw: String): String {
     return "$major.$minor.${patch + bump}"
 }
 
+val materialIconsFull: Configuration by configurations.creating {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
+dependencies {
+    add(
+        "materialIconsFull",
+        "org.jetbrains.compose.material:material-icons-extended-desktop:${libs.versions.compose.multiplatform.get()}"
+    )
+}
+
+// 完整图标集约 36MB、一万多个图标。发行包只保留界面和自带插件用到的那些。
+val materialIconsSubset = tasks.register<Jar>("materialIconsSubset") {
+    group = "build"
+    description = "Packs only the Material icons referenced by the desktop UI and bundled plugins."
+    archiveBaseName.set("material-icons-extended-subset")
+    destinationDirectory.set(layout.buildDirectory.dir("icons"))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    val sourceDirs = listOf(
+        projectDir.resolve("src"),
+        rootProject.file("custom-downloader-plugin/src"),
+        rootProject.file("hmcl-plugin/src"),
+        rootProject.file("mario-plugin/src"),
+        rootProject.file("theme-plugin/src"),
+        rootProject.file("test-plugin/src"),
+        rootProject.file("test-plugin-package/src")
+    ).filter { it.isDirectory }
+    val iconSources = files(sourceDirs.map { dir ->
+        fileTree(dir) { include("**/*.kt", "**/*.java") }
+    })
+    inputs.files(iconSources).withPropertyName("iconSources")
+    inputs.files(materialIconsFull).withPropertyName("materialIconsFull")
+
+    exclude("META-INF/MANIFEST.MF")
+    from({
+        val keep = linkedSetOf<String>()
+        val member = Regex(
+            """Icons\.(AutoMirrored\.)?(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Za-z0-9_]+)"""
+        )
+        val qualified = Regex(
+            """androidx\.compose\.material\.icons\.(automirrored\.)?(filled|outlined|rounded|sharp|twotone)\.([A-Za-z0-9_]+)"""
+        )
+        fun styleFolder(style: String): String = when (style.lowercase()) {
+            "default", "filled" -> "filled"
+            "twotone" -> "twotone"
+            else -> style.lowercase()
+        }
+        fun classEntry(autoMirrored: Boolean, style: String, name: String): String {
+            val folder = styleFolder(style)
+            val mid = if (autoMirrored) "automirrored/$folder" else folder
+            return "androidx/compose/material/icons/$mid/${name}Kt.class"
+        }
+        iconSources.files.filter { it.isFile }.forEach { source ->
+            val text = source.readText()
+            member.findAll(text).forEach { match ->
+                keep += classEntry(match.groupValues[1].isNotEmpty(), match.groupValues[2], match.groupValues[3])
+            }
+            qualified.findAll(text).forEach { match ->
+                keep += classEntry(match.groupValues[1].isNotEmpty(), match.groupValues[2], match.groupValues[3])
+            }
+        }
+        zipTree(materialIconsFull.singleFile).matching {
+            include("META-INF/**")
+            keep.forEach { include(it) }
+        }
+    })
+
+    doLast {
+        val out = archiveFile.get().asFile
+        val classCount = project.zipTree(out).matching { include("**/*.class") }.files.size
+        if (classCount < 30) {
+            throw GradleException("图标子集只有 $classCount 个类，源码扫描没有对上图标类")
+        }
+        if (out.length() > 3L * 1024 * 1024) {
+            throw GradleException("图标子集仍有 ${out.length()} 字节，超过预期")
+        }
+        logger.lifecycle("Material icons subset: $classCount classes, ${out.length() / 1024} KB")
+    }
+}
+
 kotlin {
     jvm("desktop") {
         // 强制编译为 Java 21 字节码（版本 65），确保 Windows 上 Java 21 可运行
@@ -39,7 +122,7 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
-            implementation(compose.materialIconsExtended)
+            implementation(files(materialIconsSubset.flatMap { it.archiveFile }))
             implementation(compose.components.resources)
             implementation(libs.kotlin.coroutines.core)
         }
@@ -47,11 +130,8 @@ kotlin {
         val desktopMain by getting {
 
             dependencies {
+                // 安装包只带当前系统的 Skiko。其余系统由 fatJarExtraNatives 打进 fat jar。
                 implementation(compose.desktop.currentOs)
-                // 引入 Windows / Linux 平台 native 库，使 fat jar 可跨平台运行 Compose UI
-                implementation(compose.desktop.windows_x64)
-                implementation(compose.desktop.linux_x64)
-                implementation(compose.desktop.linux_arm64)
 
                 implementation(project(":core"))
                 implementation(project(":cli"))
@@ -176,7 +256,62 @@ compose.desktop {
     }
 }
 
-// 跨平台 fat jar：包含所有依赖（含 Windows native 库），Windows 上 java -jar 即可运行
+// 安装包不包含这些库。fat jar 带上各系统的 Skiko 和 FFmpeg，java -jar 仍可跨平台运行。
+val fatJarExtraNatives: Configuration by configurations.creating {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    // 与 desktopRuntimeClasspath 相同的属性，才能选中 Skiko 的桌面变体而不是 Android。
+    attributes {
+        attribute(
+            org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
+            objects.named(
+                org.gradle.api.attributes.Usage::class.java,
+                org.gradle.api.attributes.Usage.JAVA_RUNTIME
+            )
+        )
+        attribute(
+            org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
+            objects.named(
+                org.gradle.api.attributes.Category::class.java,
+                org.gradle.api.attributes.Category.LIBRARY
+            )
+        )
+        attribute(
+            org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+            objects.named(
+                org.gradle.api.attributes.java.TargetJvmEnvironment::class.java,
+                org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM
+            )
+        )
+        attribute(
+            org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String::class.java),
+            "jvm"
+        )
+    }
+}
+
+dependencies {
+    fatJarExtraNatives(compose.desktop.macos_arm64)
+    fatJarExtraNatives(compose.desktop.macos_x64)
+    fatJarExtraNatives(compose.desktop.windows_x64)
+    fatJarExtraNatives(compose.desktop.linux_x64)
+    fatJarExtraNatives(compose.desktop.linux_arm64)
+    val ffmpegVersion = libs.versions.ffmpeg.get()
+    @Suppress("UNCHECKED_CAST")
+    val ffmpegClassifiers = gradle.extra["pmclFfmpegClassifiers"] as List<String>
+    ffmpegClassifiers.forEach { classifier ->
+        fatJarExtraNatives("org.bytedeco:ffmpeg:$ffmpegVersion:$classifier")
+    }
+}
+
+listOf("desktopCompileClasspath", "desktopRuntimeClasspath").forEach { name ->
+    configurations.named(name).configure {
+        exclude(group = "org.jetbrains.compose.material", module = "material-icons-extended")
+        exclude(group = "org.jetbrains.compose.material", module = "material-icons-extended-desktop")
+    }
+}
+
+// 跨平台 fat jar：包含所有依赖。安装包只用当前系统的原生库，这里再补上其余系统。
 tasks.register<Jar>("fatJar") {
     dependsOn("desktopJar")
     archiveBaseName.set("pmcl")
@@ -203,6 +338,13 @@ tasks.register<Jar>("fatJar") {
             .map { zipTree(it) }
     })
 
+    // 其余系统的 Skiko 与 FFmpeg。同名类由上面的运行时副本保留。
+    from({
+        configurations.named("fatJarExtraNatives").get()
+            .filter { it.name.endsWith("jar") }
+            .map { zipTree(it) }
+    })
+
     // 排除签名文件冲突
     exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
     // 排除所有 module-info.class（fat jar 作为 unnamed module 运行，否则 Java 9+ 启动时报 JNI 错误）
@@ -213,4 +355,15 @@ tasks.register<Jar>("fatJar") {
     // - META-INF/maven/** 包含 groupId/artifactId/version 的 POM 元数据（各依赖路径不同，不冲突，自动合并）
     // - META-INF/LICENSE* / META-INF/NOTICE* 文件由 duplicatesStrategy = EXCLUDE 自动保留第一份副本
     // - 不排除 LICENSE / NOTICE / pom.properties / pom.xml，确保协议合规
+}
+
+// Compose 1.7 的 jlink 任务有压缩开关，但 DSL 没有暴露。ZIP 对应 --compress=2，模块都还在。
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>().configureEach {
+    val zip = Class.forName("org.jetbrains.compose.desktop.application.internal.RuntimeCompressionLevel")
+        .enumConstants
+        .first { (it as Enum<*>).name == "ZIP" }
+    @Suppress("UNCHECKED_CAST")
+    val property = javaClass.getMethod("getCompressionLevel\$compose").invoke(this)
+        as org.gradle.api.provider.Property<Any>
+    property.set(zip)
 }

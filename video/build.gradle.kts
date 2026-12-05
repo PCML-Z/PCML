@@ -20,12 +20,10 @@ dependencies {
 
     // JavaCV：摄像头采集 + FFmpeg 编解码（自带原生库）
     implementation(libs.javacv)
-    // 按平台打入 FFmpeg natives（Bytedeco 7.1-1.5.11 无 windows-arm64 制品）
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11:macosx-arm64")
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11:macosx-x86_64")
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11:windows-x86_64")
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11:linux-x86_64")
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11:linux-arm64")
+    // 只带当前系统的 FFmpeg。Bytedeco 无 windows-arm64 制品。
+    // 其余系统的库由 :ui:fatJar 打进跨平台 jar，不进安装包。
+    val ffmpegClassifier = gradle.extra["pmclFfmpegClassifier"] as String
+    implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:$ffmpegClassifier")
 }
 
 tasks.withType<Test> {
