@@ -8,7 +8,7 @@
   <img src="repo-stats.png" alt="PMCL repo stats">
 </p>
 
-**PMCL** (Personal Minecraft Custom Launcher) iz a cross-pwatform Minecraft wauncha buiwt wif Compose Desktop, usin da Material 3 design wanguage.
+**PMCL** (Proxima ML) iz a cross-pwatform Minecraft wauncha buiwt wif Compose Desktop, usin da Material 3 design wanguage.
 
 ## PMCL wuns acwoss many pwatforms. It suppowts da 3 common opewatin systems, Windows, Winux, an macOS, an CPU awchitectuwes incwudin x86, ARM, RISC-V, an LoongArch. u can use PMCL tu pway Minecraft easiwy on dese pwatforms. nya~
 
