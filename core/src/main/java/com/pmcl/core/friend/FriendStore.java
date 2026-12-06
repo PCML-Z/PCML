@@ -251,17 +251,10 @@ public final class FriendStore {
                 + hex.substring(12, 16) + "-" + hex.substring(16, 20) + "-" + hex.substring(20);
     }
 
-    /** 原子写入：先写临时文件，再原子移动覆盖目标文件。移动后加固权限为 0600。 */
+    /** 先写独立临时文件再换上。移动后加固权限为 0600。 */
     private void atomicWrite(Path target, String content) throws IOException {
-        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-        Files.writeString(tmp, content, StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-        // 加固权限：好友数据/聊天记录含隐私信息，限制为 0600
-        com.pmcl.core.auth.TokenEncryptor.hardenFilePermissions(target);
+        FileUtils.atomicWriteString(target, content);
+        TokenEncryptor.hardenFilePermissions(target);
     }
 
     // ---------------------------------------------------------------------------

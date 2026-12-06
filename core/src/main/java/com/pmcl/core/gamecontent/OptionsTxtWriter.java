@@ -47,6 +47,20 @@ public final class OptionsTxtWriter {
         }
     }
 
+    /**
+     * 在同一把锁里读出全文、改完再换上。
+     * 原生客户端改 options.txt 时走这里，避免和语言、光影写入互相截断。
+     */
+    public static void updateAll(Path optionsFile, java.util.function.UnaryOperator<String> edit) throws IOException {
+        if (optionsFile == null || edit == null) return;
+        synchronized (LOCK) {
+            String existing = Files.isRegularFile(optionsFile)
+                    ? Files.readString(optionsFile, StandardCharsets.UTF_8) : "";
+            String next = edit.apply(existing);
+            FileUtils.atomicWriteString(optionsFile, next == null ? "" : next);
+        }
+    }
+
     /** 与 {@link #writeOption} 相同，但把 IO 异常交给调用方。 */
     public static void writeOptionThrowing(Path optionsFile, String key, String value) throws IOException {
         if (optionsFile == null || key == null || key.isEmpty()) return;

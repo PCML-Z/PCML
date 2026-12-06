@@ -531,7 +531,7 @@ public final class TimeMachine {
             if (entry.sha256().equals(have)) return false;
             pre.add(new Entry(entry.scope(), root.toString(), relative, Files.size(target), have, entry.tree(), ""));
         }
-        Path tmp = target.resolveSibling(target.getFileName().toString() + ".pmcl-restore");
+        Path tmp = com.pmcl.core.util.FileUtils.tempSibling(target);
         try {
             String got = copyHashed(blob, tmp);
             if (!entry.sha256().equals(got)) throw new IOException("blob hash mismatch");
@@ -737,7 +737,7 @@ public final class TimeMachine {
         Path blob = blobPath(hash);
         if (Files.isRegularFile(blob)) return new Stored(hash, false);
         Files.createDirectories(blob.getParent());
-        Path tmp = blob.resolveSibling(hash + ".tmp");
+        Path tmp = com.pmcl.core.util.FileUtils.tempSibling(blob);
         try {
             String got = copyHashed(file, tmp);
             if (!hash.equals(got)) throw new IOException("hash changed while reading");
@@ -923,14 +923,7 @@ public final class TimeMachine {
     }
 
     private static void writeJson(Path file, JsonObject obj) throws IOException {
-        Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
-        Files.writeString(tmp, obj.toString(), StandardCharsets.UTF_8);
-        try {
-            moveReplace(tmp, file);
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
+        com.pmcl.core.util.FileUtils.atomicWriteString(file, obj.toString());
     }
 
     private static void moveReplace(Path from, Path to) throws IOException {

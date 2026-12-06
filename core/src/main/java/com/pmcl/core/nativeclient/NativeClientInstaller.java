@@ -2,6 +2,7 @@ package com.pmcl.core.nativeclient;
 
 import com.google.gson.JsonObject;
 import com.pmcl.core.download.DownloadManager;
+import com.pmcl.core.gamecontent.OptionsTxtWriter;
 import com.pmcl.core.i18n.I18n;
 import com.pmcl.core.util.SafeZipExtractor;
 
@@ -340,9 +341,8 @@ public final class NativeClientInstaller {
     }
 
     private static void writeOptions(Path workDir, String key, String value) throws IOException {
-        Path options = workDir.resolve("options.txt");
-        String existing = Files.isRegularFile(options) ? Files.readString(options) : "";
-        Files.writeString(options, NativeClientCatalog.withBackend(existing, key, value), StandardCharsets.UTF_8);
+        OptionsTxtWriter.updateAll(workDir.resolve("options.txt"),
+                existing -> NativeClientCatalog.withBackend(existing, key, value));
     }
 
     static void download(DownloadManager downloads, String url, Path target, long total,

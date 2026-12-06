@@ -128,8 +128,7 @@ public final class CursorAgentStore {
             throw new IOException(I18n.t("settings.cursor.need_enable"));
         }
         if (file.getParent() == null) throw new IOException(I18n.t("settings.cursor.mcp_invalid"));
-        Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
-        if (Files.isSymbolicLink(file) || Files.isSymbolicLink(tmp)) {
+        if (Files.isSymbolicLink(file)) {
             throw new IOException(I18n.t("settings.cursor.symlink"));
         }
         JsonObject root = new JsonObject();
@@ -196,20 +195,15 @@ public final class CursorAgentStore {
 
     private static void atomicWrite(Path path, String text, boolean ownerOnly) throws IOException {
         if (path.getParent() == null) throw new IOException(I18n.t("settings.cursor.mcp_invalid"));
-        Files.createDirectories(path.getParent());
-        Path tmp = path.resolveSibling(path.getFileName().toString() + ".tmp");
-        if (Files.isSymbolicLink(path) || Files.isSymbolicLink(tmp)) {
+        if (Files.isSymbolicLink(path)) {
             throw new IOException(I18n.t("settings.cursor.symlink"));
         }
+        Path tmp = FileUtils.tempSibling(path);
         try {
-            Files.writeString(tmp, text, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            if (path.getParent() != null) Files.createDirectories(path.getParent());
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
             if (ownerOnly) ownerOnly(tmp);
-            try {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-            }
+            FileUtils.atomicMove(tmp, path);
             if (ownerOnly) ownerOnly(path);
         } catch (IOException e) {
             try {

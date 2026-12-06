@@ -255,15 +255,7 @@ public final class OfflineSkinLibrary {
     }
 
     private static void writeAtomic(Path target, String text) throws IOException {
-        Path parent = target.getParent();
-        if (parent != null) Files.createDirectories(parent);
-        Path temp = parent.resolve(target.getFileName().toString() + ".tmp");
-        Files.writeString(temp, text, StandardCharsets.UTF_8);
-        try {
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-        }
+        FileUtils.atomicWriteString(target, text);
     }
 
     static void validatePng(Path skinFile) throws IOException {

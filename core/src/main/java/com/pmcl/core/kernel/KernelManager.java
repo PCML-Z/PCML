@@ -1227,13 +1227,7 @@ public final class KernelManager {
             var array = new com.google.gson.JsonArray();
             for (String id : enabled) array.add(id);
             obj.add("enabled", array);
-            Path tmp = stateFile.resolveSibling("state.json.tmp");
-            Files.writeString(tmp, GSON.toJson(obj), StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, stateFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException e) {
-                Files.move(tmp, stateFile, StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.pmcl.core.util.FileUtils.atomicWriteString(stateFile, GSON.toJson(obj));
         } catch (IOException e) {
             System.err.println("[Kernel] 写入启用状态失败: " + e.getMessage());
         }

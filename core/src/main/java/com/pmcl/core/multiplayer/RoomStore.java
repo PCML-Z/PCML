@@ -208,22 +208,10 @@ public final class RoomStore {
 
     private void save() {
         ensureWritable();
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(tmp, GSON.toJson(rooms), StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomicUnsupported) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            FileUtils.atomicWriteString(file, GSON.toJson(rooms));
         } catch (IOException e) {
             System.err.println("[RoomStore] 写入房间存档失败: " + file + " (" + e + ")");
-        } finally {
-            try {
-                Files.deleteIfExists(tmp);
-            } catch (IOException ignored) {
-            }
         }
     }
 }

@@ -418,16 +418,7 @@ public final class NeighborJump {
     }
 
     private static void writeStore(Path workDir, JsonObject root) throws IOException {
-        Path file = store(workDir);
-        if (file.getParent() != null) Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, GSON.toJson(root), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        FileUtils.atomicWriteString(store(workDir), GSON.toJson(root));
     }
 
     private static Path store(Path workDir) {

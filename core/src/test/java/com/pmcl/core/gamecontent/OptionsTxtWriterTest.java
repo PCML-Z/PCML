@@ -27,4 +27,20 @@ class OptionsTxtWriterTest {
             assertFalse(leftover.anyMatch(p -> p.getFileName().toString().contains(".tmp.")));
         }
     }
+
+    @Test
+    void replacingTheWholeFileKeepsAConcurrentKey() throws Exception {
+        Path file = tempDir.resolve("options.txt");
+        Files.writeString(file, "lang:en_us\nkey_key.forward:W\n");
+        OptionsTxtWriter.updateAll(file, text -> text + "pauseOnLostFocus:false\n");
+        String text = Files.readString(file);
+        assertTrue(text.contains("lang:en_us"));
+        assertTrue(text.contains("key_key.forward:W"));
+        assertTrue(text.contains("pauseOnLostFocus:false"));
+        OptionsTxtWriter.writeOption(file, "lang", "zh_cn");
+        text = Files.readString(file);
+        assertTrue(text.contains("lang:zh_cn"));
+        assertTrue(text.contains("pauseOnLostFocus:false"));
+        assertTrue(text.contains("key_key.forward:W"));
+    }
 }

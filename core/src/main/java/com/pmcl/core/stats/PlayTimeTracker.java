@@ -726,15 +726,7 @@ public final class PlayTimeTracker {
                 }
                 root.add("active", active);
             }
-            // 原子写入：先写临时文件再 move，防止并发写损坏或 JVM 崩溃截断
-            Path tmp = dataFile.resolveSibling(dataFile.getFileName() + ".tmp");
-            Files.write(tmp, gson.toJson(root).getBytes(StandardCharsets.UTF_8));
-            try {
-                Files.move(tmp, dataFile, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, dataFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.pmcl.core.util.FileUtils.atomicWriteString(dataFile, gson.toJson(root));
             // 加固文件权限
             com.pmcl.core.auth.TokenEncryptor.hardenFilePermissions(dataFile);
         } catch (IOException e) {

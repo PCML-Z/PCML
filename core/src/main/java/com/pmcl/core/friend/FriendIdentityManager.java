@@ -436,15 +436,7 @@ public final class FriendIdentityManager {
                 data.put("x25519Priv", xPrivEnc);
                 data.put("x25519Pub", FriendCrypto.b64(x25519Public));
             }
-            String json = GSON.toJson(data);
-            Path target = dataDir.resolve("identity.json");
-            Path tmp = dataDir.resolve("identity.json.tmp");
-            Files.writeString(tmp, json, StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            FileUtils.atomicWriteString(dataDir.resolve("identity.json"), GSON.toJson(data));
         } catch (IOException e) {
             System.err.println("[FriendIdentity] 保存身份失败: " + e.getMessage());
         }

@@ -238,14 +238,7 @@ public final class MailAccountStore {
     }
 
     private void write(Path file, String json) throws IOException {
-        Files.createDirectories(dir);
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, json, StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-        }
+        FileUtils.atomicWriteString(file, json);
         TokenEncryptor.hardenFilePermissions(file);
     }
 

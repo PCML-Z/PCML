@@ -186,15 +186,7 @@ public final class AppearanceSetup {
 
     public static void write(Path directory, Selection selection) throws IOException {
         if (directory == null) throw new IllegalArgumentException("缺少工作目录");
-        Files.createDirectories(directory);
-        Path file = directory.resolve(FILE_NAME);
-        Path tmp = directory.resolve(FILE_NAME + ".tmp");
-        Files.writeString(tmp, selection.toJson(), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-        }
+        com.pmcl.core.util.FileUtils.atomicWriteString(directory.resolve(FILE_NAME), selection.toJson());
     }
 
     /** 文件不存在时什么也不做。读到了就应用并删除，坏文件改名为 .bad。 */

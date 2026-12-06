@@ -132,14 +132,7 @@ public final class ModTagStore {
                 for (String t : e.getValue()) arr.add(t);
                 root.add(e.getKey(), arr);
             }
-            Path tmp = dataFile.resolveSibling(dataFile.getFileName() + ".tmp");
-            Files.write(tmp, gson.toJson(root).getBytes(StandardCharsets.UTF_8));
-            try {
-                Files.move(tmp, dataFile, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, dataFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            FileUtils.atomicWriteString(dataFile, gson.toJson(root));
         } catch (IOException e) {
             System.err.println("[ModTagStore] 保存失败: " + e.getMessage());
         }

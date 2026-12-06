@@ -171,13 +171,7 @@ public final class ConfigFileManager {
         if (Files.exists(file) && !Files.exists(backup)) {
             Files.copy(file, backup);
         }
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp." + java.util.UUID.randomUUID());
-        Files.writeString(tmp, content, java.nio.charset.StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        com.pmcl.core.util.FileUtils.atomicWriteString(file, content);
     }
 
     /** 删除文件 */

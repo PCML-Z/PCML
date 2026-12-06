@@ -331,15 +331,7 @@ public final class PluginManager {
             Map<String, Object> state = new HashMap<>();
             state.put("enabled", enabledState);
             state.put("configs", pluginConfigs);
-            // 原子写入：防止 JVM 崩溃导致插件状态文件损坏
-            Path tmp = stateFile.resolveSibling(stateFile.getFileName() + ".tmp");
-            Files.writeString(tmp, gson.toJson(state), java.nio.charset.StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, stateFile, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, stateFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            FileUtils.atomicWriteString(stateFile, gson.toJson(state));
         } catch (IOException e) {
             System.err.println("[PluginManager] Failed to save state: " + e.getMessage());
         }

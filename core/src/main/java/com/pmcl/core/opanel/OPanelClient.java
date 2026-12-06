@@ -58,8 +58,7 @@ public final class OPanelClient {
         object.addProperty("baseUrl", url);
         object.addProperty("token", cleaned);
         Path file = store();
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, object.toString(), StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(file, object.toString());
         try {
             Files.setPosixFilePermissions(file, EnumSet.of(
                     PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));

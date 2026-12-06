@@ -160,8 +160,7 @@ public final class AgentModel {
         object.addProperty("baseUrl", url.substring(0, url.length() - "/chat/completions".length()));
         object.addProperty("apiKey", key);
         object.addProperty("model", name);
-        Files.writeString(file, object.toString(), StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+        com.pmcl.core.util.FileUtils.atomicWriteString(file, object.toString());
         try {
             Files.setPosixFilePermissions(file, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
         } catch (UnsupportedOperationException ignored) {

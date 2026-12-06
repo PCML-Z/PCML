@@ -486,21 +486,7 @@ public final class NativeClientCompiler {
     }
 
     private static void writeStore(Path pmclHome, JsonObject store) throws IOException {
-        Path file = storeFile(pmclHome);
-        Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, store.toString(), StandardCharsets.UTF_8);
-        try {
-            try {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-            tmp = null;
-        } finally {
-            if (tmp != null) Files.deleteIfExists(tmp);
-        }
+        com.pmcl.core.util.FileUtils.atomicWriteString(storeFile(pmclHome), store.toString());
     }
 
     private static NativeClientCatalog.BuildTool parseTool(String tool) {
