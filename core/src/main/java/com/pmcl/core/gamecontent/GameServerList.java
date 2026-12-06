@@ -14,6 +14,9 @@ import java.nio.file.Path;
  */
 public final class GameServerList {
 
+    /** 连续加入两台服务器时，后一次不能拿着旧列表把前一次盖掉。 */
+    private static final Object LOCK = new Object();
+
     private GameServerList() {}
 
     public static final class Address {
@@ -75,6 +78,12 @@ public final class GameServerList {
     }
 
     public static void add(Path gameDir, String name, String host, int port, String token) throws IOException {
+        synchronized (LOCK) {
+            addLocked(gameDir, name, host, port, token);
+        }
+    }
+
+    private static void addLocked(Path gameDir, String name, String host, int port, String token) throws IOException {
         Address address = parse(host, port);
         if (address == null || gameDir == null) throw new IOException("bad-server");
         Path dir = gameDir.toAbsolutePath().normalize();

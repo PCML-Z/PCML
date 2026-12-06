@@ -1,5 +1,7 @@
 package com.pmcl.core.gamecontent;
 
+import com.pmcl.core.util.FileUtils;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +27,9 @@ import java.util.regex.Pattern;
  */
 public final class OptionsTxtWriter {
 
+    /** 启动同步语言、光影和资源包会同时改这一个文件，必须串起来。 */
+    private static final Object LOCK = new Object();
+
     private OptionsTxtWriter() {}
 
     /**
@@ -33,12 +38,22 @@ public final class OptionsTxtWriter {
      * 若现有值与目标值相同则不重写，避免改动 mtime 触发 MC 重新加载。
      */
     public static void writeOption(Path optionsFile, String key, String value) {
+        try {
+            writeOptionThrowing(optionsFile, key, value);
+        } catch (IOException e) {
+            // 写入失败不应阻塞启动，但必须可观测
+            System.err.println("[OptionsTxtWriter] 写入失败 " + optionsFile + " key=" + key
+                    + ": " + e.getMessage());
+        }
+    }
+
+    /** 与 {@link #writeOption} 相同，但把 IO 异常交给调用方。 */
+    public static void writeOptionThrowing(Path optionsFile, String key, String value) throws IOException {
         if (optionsFile == null || key == null || key.isEmpty()) return;
         String line = key + ":" + (value == null ? "" : value);
-        try {
+        synchronized (LOCK) {
             if (!Files.exists(optionsFile)) {
-                if (optionsFile.getParent() != null) Files.createDirectories(optionsFile.getParent());
-                Files.writeString(optionsFile, line + "\n", StandardCharsets.UTF_8);
+                FileUtils.atomicWriteString(optionsFile, line + "\n");
                 return;
             }
             List<String> lines = new ArrayList<>(
@@ -53,11 +68,7 @@ public final class OptionsTxtWriter {
                 }
             }
             if (!found) lines.add(line);
-            Files.writeString(optionsFile, String.join("\n", lines) + "\n", StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            // 写入失败不应阻塞启动，但必须可观测
-            System.err.println("[OptionsTxtWriter] 写入失败 " + optionsFile + " key=" + key
-                    + ": " + e.getMessage());
+            FileUtils.atomicWriteString(optionsFile, String.join("\n", lines) + "\n");
         }
     }
 
@@ -69,22 +80,23 @@ public final class OptionsTxtWriter {
     public static void sanitizeEmptyValues(Path optionsFile) {
         if (optionsFile == null || !Files.isRegularFile(optionsFile)) return;
         try {
-            List<String> lines = new ArrayList<>(
-                    Files.readAllLines(optionsFile, StandardCharsets.UTF_8));
-            boolean changed = false;
-            for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i);
-                if (line == null) continue;
-                String trimmed = line.trim();
-                int colon = trimmed.indexOf(':');
-                if (colon > 0 && colon == trimmed.length() - 1) {
-                    lines.set(i, trimmed + " ");
-                    changed = true;
+            synchronized (LOCK) {
+                List<String> lines = new ArrayList<>(
+                        Files.readAllLines(optionsFile, StandardCharsets.UTF_8));
+                boolean changed = false;
+                for (int i = 0; i < lines.size(); i++) {
+                    String line = lines.get(i);
+                    if (line == null) continue;
+                    String trimmed = line.trim();
+                    int colon = trimmed.indexOf(':');
+                    if (colon > 0 && colon == trimmed.length() - 1) {
+                        lines.set(i, trimmed + " ");
+                        changed = true;
+                    }
                 }
-            }
-            if (changed) {
-                Files.writeString(optionsFile, String.join("\n", lines) + "\n",
-                        StandardCharsets.UTF_8);
+                if (changed) {
+                    FileUtils.atomicWriteString(optionsFile, String.join("\n", lines) + "\n");
+                }
             }
         } catch (IOException e) {
             System.err.println("[OptionsTxtWriter] sanitizeEmptyValues 失败: " + e.getMessage());
@@ -154,10 +166,12 @@ public final class OptionsTxtWriter {
      */
     public static void enableResourcePack(Path optionsFile, String packRef) {
         if (packRef == null || packRef.isEmpty()) return;
-        List<String> packs = getResourcePacks(optionsFile);
-        if (packs.contains(packRef)) return;
-        packs.add(packRef);
-        writeResourcePacks(optionsFile, packs);
+        synchronized (LOCK) {
+            List<String> packs = getResourcePacks(optionsFile);
+            if (packs.contains(packRef)) return;
+            packs.add(packRef);
+            writeResourcePacks(optionsFile, packs);
+        }
     }
 
     /**
@@ -165,9 +179,11 @@ public final class OptionsTxtWriter {
      */
     public static void disableResourcePack(Path optionsFile, String packRef) {
         if (packRef == null || packRef.isEmpty()) return;
-        List<String> packs = getResourcePacks(optionsFile);
-        if (!packs.remove(packRef)) return;
-        writeResourcePacks(optionsFile, packs);
+        synchronized (LOCK) {
+            List<String> packs = getResourcePacks(optionsFile);
+            if (!packs.remove(packRef)) return;
+            writeResourcePacks(optionsFile, packs);
+        }
     }
 
     /**

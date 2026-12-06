@@ -2733,8 +2733,7 @@ public final class ModpackManager {
         }
         info.addProperty("installedAt", System.currentTimeMillis());
 
-        Files.writeString(instanceDir.resolve("modpack.json"),
-                info.toString(), java.nio.charset.StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(instanceDir.resolve("modpack.json"), info.toString());
 
         String instanceName = preserveName != null && !preserveName.isBlank()
                 ? preserveName : manifest.name;
@@ -2759,8 +2758,7 @@ public final class ModpackManager {
         if (instanceManager != null) {
             instanceManager.saveInstanceInfo(inst);
         } else {
-            Files.writeString(instanceDir.resolve("instance.json"),
-                    inst.toJson(), java.nio.charset.StandardCharsets.UTF_8);
+            com.pmcl.core.util.FileUtils.atomicWriteString(instanceDir.resolve("instance.json"), inst.toJson());
         }
 
         JsonObject source = info.deepCopy();
@@ -2793,8 +2791,7 @@ public final class ModpackManager {
             filesArr.add(fo);
         }
         source.add("files", filesArr);
-        Files.writeString(instanceDir.resolve("source.json"),
-                source.toString(), java.nio.charset.StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(instanceDir.resolve("source.json"), source.toString());
     }
 
     /**

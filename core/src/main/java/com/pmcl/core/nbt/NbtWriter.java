@@ -3,10 +3,8 @@ package com.pmcl.core.nbt;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
@@ -29,12 +27,12 @@ public final class NbtWriter {
 
     /**
      * 写入 NBT 文件，可选择是否 gzip。
-     * 先写 {@code file.tmp}，再原子替换到目标路径。
+     * 先写独立临时文件，再原子替换到目标路径。两路同时写不会抢同一个 .tmp。
      */
     public static void write(NbtTag root, Path file, boolean gzipped) throws IOException {
         Path parent = file.getParent();
         if (parent != null) Files.createDirectories(parent);
-        Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
+        Path tmp = com.pmcl.core.util.FileUtils.tempSibling(file);
         try {
             try (OutputStream fos = Files.newOutputStream(tmp)) {
                 if (gzipped) {
@@ -48,13 +46,7 @@ public final class NbtWriter {
                     }
                 }
             }
-            try {
-                Files.move(tmp, file,
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.pmcl.core.util.FileUtils.atomicMove(tmp, file);
         } catch (IOException e) {
             try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
             throw e;

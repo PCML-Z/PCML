@@ -98,8 +98,6 @@ import com.pmcl.core.plugin.PluginManager
 import com.pmcl.core.runtime.RuntimeManager
 import com.pmcl.core.stats.PlayTimeTracker
 import com.pmcl.ui.navigation.PmclIcons
-import com.pmcl.ui.page.WikiWebController
-import com.pmcl.ui.page.WikiWebView
 import com.pmcl.ui.page.formatMem
 import com.pmcl.ui.page.rememberMemoryWatch
 import com.pmcl.ui.viewmodel.ManagedProjection
@@ -525,12 +523,6 @@ private fun WikiSection(ctx: ModuleCtx) {
     val zh = remember { runCatching { ctx.vm.preferences.getLanguage() }.getOrDefault("").startsWith("zh") }
     val home = if (zh) wikiZhHome else wikiHome
     var address by rememberSaveable { mutableStateOf(home) }
-    var url by rememberSaveable { mutableStateOf(home) }
-    var title by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var canBack by remember { mutableStateOf(false) }
-    var canForward by remember { mutableStateOf(false) }
-    val controller = remember { WikiWebController() }
     fun go(target: String) {
         val u = target.trim()
         val next = when {
@@ -539,35 +531,22 @@ private fun WikiSection(ctx: ModuleCtx) {
             else -> home + "w/Special:Search?search=" + java.net.URLEncoder.encode(u, Charsets.UTF_8)
         }
         address = next
-        url = next
+        browse(next)
     }
     val pages = listOf("Block", "Item", "Mob", "Crafting", "Enchanting", "Biome", "Commands")
     Column(Modifier.fillMaxSize()) {
         Toolbar {
-            Block("", { controller.goBack() }, icon = Icons.AutoMirrored.Filled.ArrowBack, enabled = canBack, height = 36.dp)
-            Block("", { controller.goForward() }, icon = Icons.AutoMirrored.Filled.ArrowForward, enabled = canForward, height = 36.dp)
-            Block("", { controller.reload() }, icon = Icons.Filled.Refresh, enabled = !loading, height = 36.dp)
             Block("", { go(home) }, icon = Icons.Filled.Home, height = 36.dp)
             FlatField(address, { address = it }, mt("wiki_address"), Modifier.width(420.dp), icon = Icons.Filled.Search,
                 onKey = { e -> if (e.key == Key.Enter && e.type == KeyEventType.KeyDown) { go(address); true } else false })
-            Block("", { browse(url) }, icon = Icons.AutoMirrored.Filled.OpenInNew, fill = Tiles.Slate, height = 36.dp)
+            Block("", { go(address) }, icon = Icons.AutoMirrored.Filled.OpenInNew, fill = Tiles.Slate, height = 36.dp)
         }
         Row(Modifier.fillMaxWidth().height(30.dp).background(p.panel)) {
             pages.forEach { pg -> Block(pg, { go(home + "w/" + pg) }, height = 30.dp) }
         }
-        if (loading) ProgressLine(null, ctx.color, height = 3.dp)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            WikiWebView(
-                url = url,
-                controller = controller,
-                onUrlChanged = { address = it; url = it },
-                onTitleChanged = { title = it },
-                onLoadingChanged = { loading = it },
-                onNavigationStateChanged = { b, f -> canBack = b; canForward = f },
-                modifier = Modifier.fillMaxSize()
-            )
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            FlatText(I18n.t("wiki.external"), color = p.muted, size = 13, lines = 3)
         }
-        FlatText(if (loading) I18n.t("studio.loading") else title, color = p.muted, size = 11, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 4.dp))
     }
 }
 

@@ -936,7 +936,8 @@ private fun ForeignLauncherDialog(vm: LauncherViewModel, onDismiss: () -> Unit) 
             all.values.toList()
         }
         found = result
-        selected = result.map { it.gameDir.toAbsolutePath().normalize().toString() }.toSet()
+        val still = result.map { it.gameDir.toAbsolutePath().normalize().toString() }.toSet()
+        selected = selected.intersect(still)
         scanning = false
     }
     AlertDialog(

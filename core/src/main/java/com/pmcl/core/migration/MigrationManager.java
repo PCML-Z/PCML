@@ -16,6 +16,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -395,23 +396,68 @@ public final class MigrationManager {
     }
 
     /**
-     * 迁移指定来源到 PMCL 工作目录。
-     * 复制 versions / libraries / assets 三个核心目录（存在则复制）。
-     * 已存在的目标文件会被覆盖（REPLACE_EXISTING），但目标中独有的文件保留。
-     *
-     * @param source    来源
-     * @param progress  进度回调（接收阶段描述文字）
+     * 列出游戏目录 {@code versions/} 下的版本名。只看直接子目录，不跟随符号链接。
+     */
+    public static List<String> listVersionIds(Path gameRoot) {
+        List<String> ids = new ArrayList<>();
+        if (gameRoot == null) return ids;
+        Path versions = gameRoot.resolve("versions");
+        if (!Files.isDirectory(versions)) return ids;
+        try (var stream = Files.list(versions)) {
+            for (Path child : (Iterable<Path>) stream::iterator) {
+                if (Files.isSymbolicLink(child) || !Files.isDirectory(child)) continue;
+                String name = child.getFileName().toString();
+                if (!isSafeVersionId(name)) continue;
+                ids.add(name);
+            }
+        } catch (IOException ignored) {
+        }
+        ids.sort(String.CASE_INSENSITIVE_ORDER);
+        return ids;
+    }
+
+    static boolean isSafeVersionId(String id) {
+        if (id == null || id.isBlank() || ".".equals(id) || "..".equals(id)) return false;
+        return id.indexOf('/') < 0 && id.indexOf('\\') < 0 && id.indexOf('\0') < 0;
+    }
+
+    /**
+     * 把来源里的 versions、libraries、assets 整份复制到 PMCL 工作目录。
+     * 命令行的 {@code migrate do} 仍走这里。界面改为 {@link #migrateSelected}，由用户勾选版本。
      */
     public void migrate(Source source, Consumer<String> progress) throws IOException {
         Path src = source.getGameRoot();
         if (src == null) throw new IOException("来源游戏目录为空");
-
-        // 依次复制三个核心目录
         copyDirIfExists(src.resolve("versions"), targetRoot.resolve("versions"), "versions", progress);
         copyDirIfExists(src.resolve("libraries"), targetRoot.resolve("libraries"), "libraries", progress);
         copyDirIfExists(src.resolve("assets"), targetRoot.resolve("assets"), "assets", progress);
+        if (progress != null) progress.accept(I18n.t("migration.done"));
+    }
 
-        if (progress != null) progress.accept("迁移完成");
+    /**
+     * 只复制用户勾选的版本目录。未勾选的留在原路径。
+     * {@code copyShared} 为真时才复制 libraries 和 assets；否则不把依赖库整份搬到工作目录。
+     */
+    public void migrateSelected(Source source, Collection<String> versionIds, boolean copyShared,
+                                Consumer<String> progress) throws IOException {
+        Path src = source.getGameRoot();
+        if (src == null) throw new IOException("来源游戏目录为空");
+        if (versionIds == null || versionIds.isEmpty()) return;
+
+        Path versionsSrc = src.resolve("versions").toAbsolutePath().normalize();
+        Path versionsDst = targetRoot.resolve("versions");
+        for (String raw : versionIds) {
+            if (!isSafeVersionId(raw)) continue;
+            Path from = versionsSrc.resolve(raw.trim()).normalize();
+            if (!from.startsWith(versionsSrc) || !Files.isDirectory(from) || Files.isSymbolicLink(from)) continue;
+            if (progress != null) progress.accept(I18n.t("migration.copying_version", raw.trim()));
+            copyDirIfExists(from, versionsDst.resolve(raw.trim()), raw.trim(), null);
+        }
+        if (copyShared) {
+            copyDirIfExists(src.resolve("libraries"), targetRoot.resolve("libraries"), "libraries", progress);
+            copyDirIfExists(src.resolve("assets"), targetRoot.resolve("assets"), "assets", progress);
+        }
+        if (progress != null) progress.accept(I18n.t("migration.done"));
     }
 
     /**

@@ -156,22 +156,7 @@ public final class ShaderPackManager {
      * 若文件不存在则新建；若键已存在则更新，否则追加。
      */
     private void writeOption(String key, String value) throws IOException {
-        if (!Files.exists(optionsFile)) {
-            if (optionsFile.getParent() != null) Files.createDirectories(optionsFile.getParent());
-            Files.writeString(optionsFile, key + ":" + value + "\n", java.nio.charset.StandardCharsets.UTF_8);
-            return;
-        }
-        List<String> lines = new ArrayList<>(Files.readAllLines(optionsFile, java.nio.charset.StandardCharsets.UTF_8));
-        boolean found = false;
-        for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).startsWith(key + ":")) {
-                lines.set(i, key + ":" + value);
-                found = true;
-                break;
-            }
-        }
-        if (!found) lines.add(key + ":" + value);
-        Files.writeString(optionsFile, String.join("\n", lines) + "\n", java.nio.charset.StandardCharsets.UTF_8);
+        OptionsTxtWriter.writeOptionThrowing(optionsFile, key, value);
     }
 
     /** 校验 zip 内是否含 shaders/ 目录 */

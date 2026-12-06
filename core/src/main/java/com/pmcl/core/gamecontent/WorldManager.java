@@ -210,8 +210,9 @@ public final class WorldManager {
             String stamp = java.time.LocalDateTime.now()
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
             Path zip = backupsDir.resolve(world.getName() + "-" + stamp + ".zip");
+            Path partial = zip.resolveSibling(zip.getFileName() + ".partial");
             try {
-                try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+                try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(partial))) {
                     Files.walkFileTree(world.getDir(), new SimpleFileVisitor<>() {
                         @Override
                         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
@@ -232,8 +233,9 @@ public final class WorldManager {
                         }
                     });
                 }
+                com.pmcl.core.util.FileUtils.atomicMove(partial, zip);
             } catch (IOException e) {
-                try { Files.deleteIfExists(zip); } catch (IOException ignored) {}
+                try { Files.deleteIfExists(partial); } catch (IOException ignored) {}
                 throw e;
             }
             return zip;

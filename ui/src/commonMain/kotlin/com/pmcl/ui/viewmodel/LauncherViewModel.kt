@@ -4834,9 +4834,25 @@ class LauncherViewModel {
         }
     }
 
-    /** 从指定来源迁移游戏数据到 PMCL 工作目录 */
-    fun migrateFrom(source: com.pmcl.core.migration.MigrationManager.Source) {
-        if (_migrating.value) return
+    /**
+     * 不复制文件，把这个游戏目录记成额外根目录。
+     * 版本留在用户指定的路径，Windows 上不会整份搬到 C 盘的用户目录。
+     */
+    fun useMinecraftRootInPlace(rootPath: String) {
+        addMinecraftRoot(rootPath)
+        val versionsDir = java.nio.file.Paths.get(rootPath).toAbsolutePath().resolve("versions")
+        if (java.nio.file.Files.isDirectory(versionsDir)) {
+            _status.value = I18n.t("migration.kept")
+        }
+    }
+
+    /** 只把用户勾选的版本复制到 PMCL 工作目录。没勾选的目录记下来，启动时直接用原路径。 */
+    fun migrateSelected(
+        source: com.pmcl.core.migration.MigrationManager.Source,
+        versionIds: Set<String>,
+        copyShared: Boolean
+    ) {
+        if (_migrating.value || versionIds.isEmpty()) return
         val key = source.getGameRoot()?.toString() ?: source.getName()
         scope.launch {
             _migrating.value = true
@@ -4846,8 +4862,13 @@ class LauncherViewModel {
             _status.value = I18n.t("status.migrating_from", source.getName())
             try {
                 withContext(Dispatchers.IO) {
-                    core.migration().migrate(source) { msg ->
+                    core.migration().migrateSelected(source, versionIds, copyShared) { msg ->
                         _migrationProgress.value = msg
+                    }
+                    val root = source.getGameRoot()
+                    if (root != null && java.nio.file.Files.isDirectory(root.resolve("versions"))) {
+                        preferences.addExtraMinecraftRoot(root.toAbsolutePath().toString())
+                        com.pmcl.core.version.VersionManager.clearCache()
                     }
                 }
                 refreshLocalVersions()

@@ -1009,33 +1009,8 @@ public final class LaunchProfileBuilder {
         if ("ud_EN".equals(launcherLang)) return;
         // MC 语言代码用小写（zh_cn / en_us / ja_jp），PMCL 用 zh_CN 形式
         String mcLang = launcherLang.toLowerCase(java.util.Locale.ROOT);
-        Path optionsFile = gameDir.resolve("options.txt");
-        try {
-            if (!Files.exists(optionsFile)) {
-                if (optionsFile.getParent() != null) Files.createDirectories(optionsFile.getParent());
-                Files.writeString(optionsFile, "lang:" + mcLang + "\n",
-                        java.nio.charset.StandardCharsets.UTF_8);
-                return;
-            }
-            List<String> lines = new ArrayList<>(
-                    Files.readAllLines(optionsFile, java.nio.charset.StandardCharsets.UTF_8));
-            boolean found = false;
-            for (int i = 0; i < lines.size(); i++) {
-                if (lines.get(i).startsWith("lang:")) {
-                    // 已是目标语言则无需重写，避免改动 mtime 触发 MC 重新加载
-                    if (lines.get(i).equals("lang:" + mcLang)) return;
-                    lines.set(i, "lang:" + mcLang);
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) lines.add("lang:" + mcLang);
-            Files.writeString(optionsFile, String.join("\n", lines) + "\n",
-                    java.nio.charset.StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            // 语言同步失败不应阻塞启动，但记录原因便于排查
-            System.err.println("[LaunchProfileBuilder] syncGameLanguage 失败: " + e.getMessage());
-        }
+        com.pmcl.core.gamecontent.OptionsTxtWriter.writeOption(
+                gameDir.resolve("options.txt"), "lang", mcLang);
     }
 
     /**

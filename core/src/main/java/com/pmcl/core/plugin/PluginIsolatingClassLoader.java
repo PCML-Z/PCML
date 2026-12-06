@@ -146,7 +146,7 @@ public final class PluginIsolatingClassLoader extends URLClassLoader {
             if (name.startsWith(prefix)) return true;
         }
         // JavaFX implementation packages live under com.sun.* — bridge from host
-        // so natives / toolkit share the same ClassLoader as WikiWebView.
+        // so natives / toolkit share the same ClassLoader as the host JavaFX embed.
         return isJavaFxImplementation(name);
     }
 

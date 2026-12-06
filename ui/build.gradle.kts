@@ -153,14 +153,14 @@ kotlin {
                 // 自定义背景视频解码（FFmpeg 原生库由 :video 模块的 runtime 依赖提供）
                 implementation(libs.javacv)
 
-                // JavaFX WebView（Wiki 内嵌浏览器：JFXPanel 嵌入 SwingPanel）
+                // JavaFX 只留给 HMCL 和插件的界面嵌入。Wiki 与 embed=web 改走系统浏览器，
+                // 不再打包 javafx-web（WebKit，约 32MB）。
                 // openjfx 必须显式指定 OS+架构 classifier，否则：
                 // 1. 无 classifier 只拉到空壳 pom，编译报 unresolved javafx.*
                 // 2. mac classifier 默认 x86_64，Apple Silicon 会加载失败
                 //    (libprism_es2.dylib: incompatible architecture have x86_64 need arm64)
                 //    导致 QuantumRenderer 初始化失败 → 整个窗口卡死
                 // 3. 每个模块的 classifier jar 独立，传递依赖不带 classifier，需全部显式声明
-                // 注意：不可把多平台 classifier 同时打进 fat jar（类重复）；Wiki 仅当前构建平台可用
                 val fxVer = libs.versions.javafx.get()
                 val osName = System.getProperty("os.name").lowercase()
                 val osArch = System.getProperty("os.arch").lowercase()
@@ -172,7 +172,7 @@ kotlin {
                     osName.contains("linux") -> "linux"
                     else -> "linux"
                 }
-                listOf("javafx-base", "javafx-graphics", "javafx-controls", "javafx-web", "javafx-swing", "javafx-media").forEach {
+                listOf("javafx-base", "javafx-graphics", "javafx-controls", "javafx-swing", "javafx-media").forEach {
                     implementation("org.openjfx:$it:$fxVer:$fxClassifier")
                 }
             }

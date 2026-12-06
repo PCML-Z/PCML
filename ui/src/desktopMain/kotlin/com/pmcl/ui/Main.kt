@@ -124,10 +124,9 @@ fun main() = application {
     // 越早安装捕获越完整；输出仍原样透传控制台。
     com.pmcl.core.util.LauncherLogCollector.install()
 
-    // JavaFX WebView / HMCL 嵌入（必须在 JavaFX toolkit 初始化前设置）：
+    // JavaFX / HMCL 嵌入（必须在 JavaFX toolkit 初始化前设置）：
     // - javafx.macosx.embed=true：Glass 以嵌入模式运行（JFXPanel 进 Compose SwingPanel）
-    // - prism.order=es2：强制 OpenGL ES2 硬件加速管线（默认在 JFXPanel 嵌入场景可能回退到 sw 软件渲染，
-    //   导致 WebView 滚动/重绘 FPS 极低，CPU 占用高）
+    // - prism.order=es2：强制 OpenGL ES2 硬件加速管线（默认在 JFXPanel 嵌入场景可能回退到 sw 软件渲染）
     // - prism.native=true：优先使用 native GL 实现
     // - prism.verbose=true：启动时输出实际渲染管线到 stderr，便于诊断
     // - javafx.animation.fullspeed=false：保持 vsync 同步，避免撕裂但保证流畅
@@ -137,8 +136,7 @@ fun main() = application {
     System.setProperty("prism.verbose", "true")
     System.setProperty("prism.vsync", "true")
 
-    // 注册 WebView 页面工厂：外部运行时插件（embed=web）据此把自己的本地 Web UI
-    // 嵌入 PMCL 主窗口成为一个普通页面，而不是弹出独立的外部应用窗口。
+    // 注册 Web 页面工厂：外部运行时插件（embed=web）的地址用系统浏览器打开。
     // 必须早于插件系统启用任何 embed 插件。
     remember { com.pmcl.ui.page.registerEmbeddedWebViewFactory(); Unit }
 

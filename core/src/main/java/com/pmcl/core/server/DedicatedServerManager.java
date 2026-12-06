@@ -340,17 +340,17 @@ public final class DedicatedServerManager {
         meta.addProperty("loader", loader == null ? "vanilla" : loader);
         meta.addProperty("loaderVersion", loaderVersion == null ? "" : loaderVersion);
         meta.addProperty("memoryMb", Math.max(512, memoryMb));
-        Files.writeString(dir.resolve("server.json"), meta.toString(), StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(dir.resolve("server.json"), meta.toString());
     }
 
     private static void writeMemory(Path dir, int memoryMb) throws IOException {
         int memory = Math.max(512, memoryMb);
-        Files.writeString(dir.resolve("user_jvm_args.txt"),
-                "-Xms512M\n-Xmx" + memory + "M\n", StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(dir.resolve("user_jvm_args.txt"),
+                "-Xms512M\n-Xmx" + memory + "M\n");
         String script = "java -Xms512M -Xmx" + memory + "M -jar server.jar nogui\n";
-        Files.writeString(dir.resolve("start.sh"), "#!/bin/sh\n" + script, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("start.bat"), "@echo off\r\n" + script.replace("\n", "\r\n"),
-                StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(dir.resolve("start.sh"), "#!/bin/sh\n" + script);
+        com.pmcl.core.util.FileUtils.atomicWriteString(dir.resolve("start.bat"),
+                "@echo off\r\n" + script.replace("\n", "\r\n"));
     }
 
     private static Path serverJar(Path dir) throws IOException {

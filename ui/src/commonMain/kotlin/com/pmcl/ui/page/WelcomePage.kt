@@ -1,7 +1,9 @@
 package com.pmcl.ui.page
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +31,7 @@ fun DataImportSection(vm: LauncherViewModel) {
     val progress by vm.migrationProgress.collectAsState()
     val outcome by vm.migrationOutcome.collectAsState()
     val activeKey by vm.activeMigrationKey.collectAsState()
+    var picking by remember { mutableStateOf<MigrationManager.Source?>(null) }
 
     LaunchedEffect(Unit) {
         if (sources.isEmpty() && !scanning) vm.detectMigrationSources()
@@ -70,7 +73,7 @@ fun DataImportSection(vm: LauncherViewModel) {
                             isActive = activeKey == key,
                             progress = progress,
                             imported = outcome[key],
-                            onImport = { vm.migrateFrom(src) }
+                            onImport = { picking = src }
                         )
                     }
                 }
@@ -79,6 +82,103 @@ fun DataImportSection(vm: LauncherViewModel) {
 
         }
     }
+    picking?.let { src ->
+        MigrationPickDialog(
+            source = src,
+            onDismiss = { picking = null },
+            onKeep = {
+                vm.useMinecraftRootInPlace(src.getGameRoot()?.toString().orEmpty())
+                picking = null
+            },
+            onCopy = { ids, shared ->
+                vm.migrateSelected(src, ids, shared)
+                picking = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun MigrationPickDialog(
+    source: MigrationManager.Source,
+    onDismiss: () -> Unit,
+    onKeep: () -> Unit,
+    onCopy: (Set<String>, Boolean) -> Unit
+) {
+    var versions by remember(source) { mutableStateOf<List<String>>(emptyList()) }
+    var selected by remember(source) { mutableStateOf<Set<String>>(emptySet()) }
+    var copyShared by remember(source) { mutableStateOf(false) }
+    var loading by remember(source) { mutableStateOf(true) }
+    LaunchedEffect(source) {
+        versions = withContext(Dispatchers.IO) {
+            MigrationManager.listVersionIds(source.getGameRoot())
+        }
+        loading = false
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(I18n.t("migration.pick_title")) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    I18n.t("migration.pick_hint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val path = source.getGameRoot()?.toString().orEmpty()
+                if (path.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        path,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                when {
+                    loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    versions.isEmpty() -> Text(I18n.t("migration.pick_empty"))
+                    else -> versions.forEach { id ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = id in selected,
+                                onCheckedChange = { on ->
+                                    selected = if (on) selected + id else selected - id
+                                }
+                            )
+                            Text(id, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = copyShared, onCheckedChange = { copyShared = it })
+                    Column {
+                        Text(I18n.t("migration.pick_shared"))
+                        Text(
+                            I18n.t("migration.pick_shared_hint"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !loading && selected.isNotEmpty(),
+                onClick = { onCopy(selected, copyShared) }
+            ) { Text(I18n.t("migration.pick_copy")) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onKeep) { Text(I18n.t("migration.pick_use")) }
+                TextButton(onClick = onDismiss) { Text(I18n.t("common.cancel")) }
+            }
+        }
+    )
 }
 
 @Composable

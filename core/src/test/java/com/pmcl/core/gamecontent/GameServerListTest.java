@@ -6,10 +6,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GameServerListTest {
 
@@ -52,6 +57,27 @@ class GameServerListTest {
         assertEquals(3, servers.size());
         NbtTag.CompoundTag hidden = (NbtTag.CompoundTag) servers.getItems().get(0);
         assertEquals("room@play.example.com", ((NbtTag.StringTag) hidden.get("ip")).getValue());
+    }
+
+    @Test
+    void concurrentAddsKeepEveryServer() throws Exception {
+        int count = 12;
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch start = new CountDownLatch(1);
+        for (int i = 0; i < count; i++) {
+            int n = i;
+            pool.submit(() -> {
+                start.await();
+                GameServerList.add(dir, "s" + n, "h" + n + ".example.com", 25565);
+                return null;
+            });
+        }
+        start.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS));
+        NbtTag.CompoundTag root = (NbtTag.CompoundTag) NbtReader.read(dir.resolve("servers.dat"));
+        NbtTag.ListTag servers = (NbtTag.ListTag) root.get("servers");
+        assertEquals(count, servers.size());
     }
 
     @Test
