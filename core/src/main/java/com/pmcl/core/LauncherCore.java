@@ -70,6 +70,7 @@ public final class LauncherCore {
     private final VersionInstaller versionInstaller;
     private final ModLoaderManager modLoaderManager;
     private final ModMarketManager modMarketManager;
+    private final com.pmcl.core.projection.ProjectionMarket projectionMarket;
     private final ModManager modManager;
     private final ModpackManager modpackManager;
     private final DownloadQueueManager downloadQueue;
@@ -157,6 +158,7 @@ public final class LauncherCore {
         this.versionInstaller = new VersionInstaller(config, versionManager, downloadManager);
         this.modLoaderManager = new ModLoaderManager(config, downloadManager, versionInstaller);
         this.modMarketManager = new ModMarketManager(config, downloadManager);
+        this.projectionMarket = new com.pmcl.core.projection.ProjectionMarket(downloadManager);
         this.modMarketManager.applyCurseForgeKey(preferences.getCurseforgeApiKey());
         this.modManager = new ModManager(config.getWorkDir().resolve("mods"));
         this.modpackManager = new ModpackManager(config, downloadManager, versionInstaller,
@@ -383,6 +385,8 @@ public final class LauncherCore {
     public ModLoaderManager modLoaders() { return modLoaderManager; }
 
     public ModMarketManager modMarket() { return modMarketManager; }
+
+    public com.pmcl.core.projection.ProjectionMarket projectionMarket() { return projectionMarket; }
 
     /** Metal 渲染安装器（Apple Silicon Mac 专用） */
     public MetalRenderInstaller metalRender() { return metalRenderInstaller; }

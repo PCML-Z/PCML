@@ -182,6 +182,9 @@ fun buildSearchIndex(vm: LauncherViewModel): List<SearchItem> {
             add(SearchItem(I18n.t("nav.projections"), I18n.t("search.hub.projections"), PmclIcons.Grid, GROUP_NAV, listOf("schematic", "litematic", I18n.t("cmd.kw.projection"))) {
                 vm.requestSecondaryNav("content", "projections")
             })
+            add(SearchItem(I18n.t("nav.projection_market"), I18n.t("search.hub.market"), PmclIcons.Content, GROUP_NAV, listOf("schematic", "litematic", "reden", "mcs")) {
+                vm.requestProjectionMarket()
+            })
             add(SearchItem(I18n.t("nav.resourcepacks"), I18n.t("search.hub.resourcepacks"), PmclIcons.Palette, GROUP_NAV, listOf("resource", I18n.t("cmd.kw.resource_pack"), I18n.t("cmd.kw.texture"))) {
                 vm.requestSecondaryNav("content", "resourcepacks")
             })
@@ -223,6 +226,9 @@ fun buildSearchIndex(vm: LauncherViewModel): List<SearchItem> {
             })
             add(SearchItem(I18n.t("settings.section.theme"), I18n.t("search.nav.settings"), PmclIcons.Palette, GROUP_NAV, listOf("theme", I18n.t("cmd.kw.theme"))) {
                 vm.requestSecondaryNav("settings", "theme")
+            })
+            add(SearchItem(I18n.t("settings.section.cards"), I18n.t("search.nav.settings"), PmclIcons.Image, GROUP_NAV, listOf("card", "background", I18n.t("settings.card_bg"))) {
+                vm.requestSecondaryNav("settings", "cards")
             })
             add(SearchItem(I18n.t("settings.section.game"), I18n.t("search.nav.settings"), PmclIcons.Launch, GROUP_NAV, listOf("game", I18n.t("cmd.kw.settings"))) {
                 vm.requestSecondaryNav("settings", "game")

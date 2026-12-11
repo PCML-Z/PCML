@@ -60,7 +60,9 @@ import com.pmcl.ui.page.SettingsPage
 import com.pmcl.ui.page.StatisticsPage
 import com.pmcl.ui.page.TerminalPage
 import com.pmcl.ui.page.TipsPage
+import com.pmcl.ui.theme.CardBackgrounds
 import com.pmcl.ui.theme.LauncherTheme
+import com.pmcl.ui.theme.cardSlotFrame
 import com.pmcl.ui.theme.LocalThemeState
 import com.pmcl.ui.theme.ThemeState
 import com.pmcl.ui.viewmodel.LauncherViewModel
@@ -171,8 +173,16 @@ fun App(
             // 视差背景或自定义背景开启时 Surface 透明，让 Main.kt 的窗口级背景层透出
             val bgTransparent = themeState.parallaxBackground || themeState.customBackground ||
                 themeState.materialTheme || themeState.liveWallpaperGlass
+            LaunchedEffect("card-backgrounds") {
+                val home = com.pmcl.core.LauncherConfig.pmclHome()
+                while (true) {
+                    CardBackgrounds.poll(home)
+                    CardBackgrounds.flushLive(home)
+                    kotlinx.coroutines.delay(350)
+                }
+            }
             Surface(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().cardSlotFrame(),
                 color = if (bgTransparent) androidx.compose.ui.graphics.Color.Transparent
                         else MaterialTheme.colorScheme.surface,
                 tonalElevation = if (bgTransparent) 0.dp else 1.dp

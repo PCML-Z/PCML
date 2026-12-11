@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.ui.widget.DangerConfirmDialog
 import com.pmcl.ui.animation.TypewriterTitle
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -88,6 +91,10 @@ fun ProjectionsPage(vm: LauncherViewModel) {
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.weight(1f))
+            OutlinedButton(onClick = { vm.requestProjectionMarket() }) {
+                Text(I18n.t("content.projection_market.open"))
+            }
+            Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { vm.openProjectionsDir() }) {
                 Text(I18n.t("common.open_dir"))
             }
@@ -189,9 +196,9 @@ private fun ProjectionCard(
     onDelete: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder(),
+        modifier = Modifier.fillMaxWidth().glassCardBorder().cardSlot(cardSlotId("projection.local", row.fileName), row.title),
         shape = RoundedCornerShape(12.dp),
-        colors = glassCardColors(),
+        colors = cardSlotColors(cardSlotId("projection.local", row.fileName)),
         elevation = glassCardElevation()
     ) {
         Row(

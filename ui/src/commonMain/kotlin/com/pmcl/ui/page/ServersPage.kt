@@ -38,6 +38,9 @@ import com.pmcl.core.i18n.I18n
 import com.pmcl.core.multiplayer.ServerPinger
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.navigation.PmclIcons
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -283,7 +286,8 @@ private fun ServerCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+    val serverSlot = cardSlotId("server", name)
+    Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot(serverSlot, name), colors = cardSlotColors(serverSlot), elevation = glassCardElevation()) {
         Column(Modifier.padding(12.dp)) {
             // 第一行：图标 + 名称 + 地址 + 操作按钮
             Row(verticalAlignment = Alignment.CenterVertically) {

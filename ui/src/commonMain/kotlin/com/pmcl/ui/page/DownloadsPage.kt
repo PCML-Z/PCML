@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.download.DownloadQueueManager
 import com.pmcl.ui.animation.TypewriterTitle
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -96,11 +99,11 @@ private fun QueueSummaryCard(
     onClearFinished: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder(),
+        modifier = Modifier.fillMaxWidth().glassCardBorder().cardSlot("download.summary", "下载总览"),
         shape = RoundedCornerShape(12.dp),
-        colors = glassCardColors(
+        colors = cardSlotColors("download.summary", glassCardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-        ),
+        )),
         elevation = glassCardElevation()
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -189,9 +192,9 @@ private fun QueueTaskCard(
     onRemove: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder(),
+        modifier = Modifier.fillMaxWidth().glassCardBorder().cardSlot(cardSlotId("download.task", task.name), task.name),
         shape = RoundedCornerShape(10.dp),
-        colors = glassCardColors(),
+        colors = cardSlotColors(cardSlotId("download.task", task.name)),
         elevation = glassCardElevation()
     ) {
         Column(Modifier.padding(12.dp)) {

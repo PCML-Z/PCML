@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,9 @@ import com.pmcl.core.multiplayer.EasyTierManager
 import com.pmcl.core.multiplayer.MultiplayerManager
 import com.pmcl.core.multiplayer.RedstoneClient
 import com.pmcl.ui.animation.AnimatedSegmentedSelector
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotContainer
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.viewmodel.LauncherViewModel
 import com.pmcl.ui.viewmodel.setMpBackend
 import com.pmcl.ui.viewmodel.createRoom
@@ -731,10 +735,11 @@ private fun RoomCard(
     isCurrent: Boolean,
     onRename: () -> Unit
 ) {
+    val roomSlot = cardSlotId("multiplayer.room", room.getName().ifBlank { "room" })
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        color = cardSlotContainer(roomSlot, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).cardSlot(roomSlot, room.getName().ifBlank { "联机房间" })
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

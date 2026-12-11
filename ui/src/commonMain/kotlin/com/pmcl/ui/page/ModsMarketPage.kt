@@ -69,6 +69,9 @@ import com.pmcl.core.version.ShaderLoaders
 import com.pmcl.ui.animation.AnimatedSegmentedSelector
 import com.pmcl.ui.animation.LocalPortrait
 import com.pmcl.ui.animation.MotionTokens
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotContainer
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassContainerColor
 import com.pmcl.ui.theme.glassSurfaceVariantColor
 import com.pmcl.ui.viewmodel.LauncherViewModel
@@ -102,6 +105,7 @@ private const val TAB_MCMOD = 2
 private const val TAB_CURSEFORGE = 3
 private const val TAB_MODRINTH = 4
 private const val TAB_PLUGINS = 5
+private const val TAB_PROJECTION = 6
 private val ModrinthGreen = Color(0xFF1BD96A)
 private val CurseForgeOrange = Color(0xFFF16436)
 private val MarketFilterHeight = 36.dp
@@ -138,9 +142,19 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
     var loader by remember { mutableStateOf(loaderForMarketType(initialProjectType, seeded.loader)) }
     var projectType by remember { mutableStateOf(initialProjectType) }
     var sort by remember { mutableStateOf("default") }
-    var sourceTab by remember { mutableStateOf(TAB_AGGREGATE) }
+    var sourceTab by remember {
+        mutableStateOf(if (vm.openProjectionMarket.value) TAB_PROJECTION else TAB_AGGREGATE)
+    }
     var pageIndex by remember { mutableStateOf(0) }
     var filesOnly by remember { mutableStateOf(false) }
+    val openProjectionMarket by vm.openProjectionMarket.collectAsState()
+
+    LaunchedEffect(openProjectionMarket) {
+        if (openProjectionMarket) {
+            sourceTab = TAB_PROJECTION
+            vm.clearProjectionMarketRequest()
+        }
+    }
 
     fun sourceFilter(): String? = when (sourceTab) {
         TAB_CURSEFORGE -> "curseforge"
@@ -168,7 +182,7 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
     }
 
     LaunchedEffect(sourceTab) {
-        if (sourceTab != TAB_PLUGINS && sourceTab != TAB_MCMOD) runSearch(0)
+        if (sourceTab != TAB_PLUGINS && sourceTab != TAB_MCMOD && sourceTab != TAB_PROJECTION) runSearch(0)
     }
 
     val pageCount = if (sourceTab == TAB_MCMOD) max(1, mcmodPageCount)
@@ -214,6 +228,8 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
 
             if (sourceTab == TAB_PLUGINS) {
                 PmclPluginStorePage(vm, Modifier.fillMaxWidth().weight(1f))
+            } else if (sourceTab == TAB_PROJECTION) {
+                ProjectionMarketPage(vm, Modifier.fillMaxWidth().weight(1f))
             } else {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -476,6 +492,7 @@ private fun MarketTabRow(
             I18n.t("market.tab.curseforge"),
             I18n.t("market.tab.modrinth"),
             I18n.t("market.tab.plugins"),
+            I18n.t("market.tab.projection"),
         ),
         selectedIndex = selectedTab,
         onSelect = { index ->
@@ -517,7 +534,8 @@ private fun MarketRowCard(
                             Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(glassContainerColor(MaterialTheme.colorScheme.surface))
+            .cardSlot("market.row", "市场列表")
+            .background(cardSlotContainer("market.row", glassContainerColor(MaterialTheme.colorScheme.surface)))
             .background(wash)
             .border(BorderStroke(1.dp, border), shape)
             .hoverable(interaction)
@@ -718,6 +736,7 @@ private fun MarketProjectCard(
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(12.dp)
+    val projectSlot = cardSlotId("market.project", (project.getSource() ?: "") + "-" + (project.getId() ?: name))
     val wash by animateColorAsState(
         when {
             pressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
@@ -736,7 +755,8 @@ private fun MarketProjectCard(
     Column(
         modifier
             .clip(shape)
-            .background(glassContainerColor(MaterialTheme.colorScheme.surface))
+            .cardSlot(projectSlot, name.ifBlank { "模组" })
+            .background(cardSlotContainer(projectSlot, glassContainerColor(MaterialTheme.colorScheme.surface)))
             .background(wash)
             .border(BorderStroke(1.dp, border), shape)
             .hoverable(interaction)
@@ -962,7 +982,7 @@ private fun loaderChipLabel(loader: String): String = when (loader.lowercase()) 
 }
 
 @Composable
-private fun FilterBarLabel(text: String) {
+internal fun FilterBarLabel(text: String) {
     Text(
         text,
                          style = MaterialTheme.typography.labelMedium,
@@ -980,7 +1000,7 @@ private fun compactFieldBorder(focused: Boolean): Color {
 }
 
 @Composable
-private fun CompactSearchField(
+internal fun CompactSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -1030,7 +1050,7 @@ private fun CompactSearchField(
 }
 
 @Composable
-private fun CompactVersionField(
+internal fun CompactVersionField(
     value: String,
     knownVersions: List<String>,
     onValueChange: (String) -> Unit,
@@ -1112,7 +1132,7 @@ private fun CompactVersionField(
 }
 
 @Composable
-private fun CompactFilterDropdown(
+internal fun CompactFilterDropdown(
     label: String,
     selectedValue: String,
     options: List<Pair<String, String>>,
@@ -1175,7 +1195,7 @@ private fun CompactFilterDropdown(
 }
 
 @Composable
-private fun MarketPrimaryButton(
+internal fun MarketPrimaryButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,

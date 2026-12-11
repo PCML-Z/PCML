@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.sp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.news.NewsHtml
 import com.pmcl.core.news.NewsItem
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassSurfaceVariantColor
 import com.pmcl.ui.theme.newsPixelFamily
 import com.pmcl.ui.theme.withFamily
@@ -696,8 +698,10 @@ private fun NewsColumnStory(
     val pubMillis = remember(item.getPubDate()) { parsePubDate(item.getPubDate()) }
     val title = newsText(item.getTitle(), translateEnabled, translationCache)
     val desc = newsText(item.getDescription(), translateEnabled, translationCache)
+    val storySlot = cardSlotId("news.story", item.getTitle() ?: "")
     Column(
         modifier
+            .cardSlot(storySlot, title.ifBlank { "新闻" })
             .clickable(onClick = onClick)
             .padding(start = padStart, end = padEnd, top = 14.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

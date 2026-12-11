@@ -86,6 +86,10 @@ import com.pmcl.ui.desktop.swipeUpForMissionControl
 import com.pmcl.ui.animation.StaggeredAppear
 import com.pmcl.ui.animation.pressScale
 import com.pmcl.ui.theme.LocalThemeState
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotContainer
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -920,7 +924,7 @@ fun LaunchPage(vm: LauncherViewModel) {
             // ===== 本地版本列表 =====
             if (instances.isEmpty() && localInfos.isEmpty()) {
                 item {
-                    Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+                    Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("launch.empty", "启动 · 空状态"), colors = cardSlotColors("launch.empty"), elevation = glassCardElevation()) {
                         Column(Modifier.padding(16.dp)) {
                             Text(I18n.t("launch.local_empty_title"),
                                  style = MaterialTheme.typography.titleSmall,
@@ -1849,11 +1853,12 @@ private fun RecentVersionRow(
     onLaunch: () -> Unit
 ) {
     val canLaunch = hasAccount
+    val versionSlot = cardSlotId("launch.version", versionId)
     Surface(
         onClick = onClick,
-        color = glassSurfaceVariantColor(),
+        color = cardSlotContainer(versionSlot, glassSurfaceVariantColor()),
         shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).cardSlot(versionSlot, versionId)
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1930,10 +1935,11 @@ private fun LaunchInstanceRow(
     enabled: Boolean,
     onLaunch: () -> Unit
 ) {
+    val instanceSlot = cardSlotId("launch.instance", info.getName())
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).cardSlot(instanceSlot, info.getName()),
         shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        color = cardSlotContainer(instanceSlot, MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -2128,7 +2134,7 @@ private fun RemoteVersionRow(
 private fun AccountCard(account: com.pmcl.core.auth.Account?, vm: LauncherViewModel) {
     // 初始值从持久化读取，避免每次打开页面重置为 Steve
     var username by remember { mutableStateOf(vm.lastOfflineUsername().ifBlank { "Steve" }) }
-    Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+    Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("launch.account", "启动 · 账户"), colors = cardSlotColors("launch.account"), elevation = glassCardElevation()) {
         Column(Modifier.padding(16.dp)) {
             Text(I18n.t("launch.account"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))

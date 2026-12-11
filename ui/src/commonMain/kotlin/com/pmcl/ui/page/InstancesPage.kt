@@ -27,6 +27,9 @@ import com.pmcl.ui.animation.LocalPortrait
 import com.pmcl.ui.widget.DangerConfirmDialog
 import com.pmcl.core.instance.InstanceInfo
 import com.pmcl.ui.modloader.installPromptLoaderEntries
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -369,9 +372,9 @@ private fun InstanceCard(
     onExport: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder(),
+        modifier = Modifier.fillMaxWidth().glassCardBorder().cardSlot(cardSlotId("instance", info.getName()), info.getName()),
         shape = RoundedCornerShape(12.dp),
-        colors = glassCardColors(),
+        colors = cardSlotColors(cardSlotId("instance", info.getName())),
         elevation = glassCardElevation()
     ) {
         val portrait = LocalPortrait.current

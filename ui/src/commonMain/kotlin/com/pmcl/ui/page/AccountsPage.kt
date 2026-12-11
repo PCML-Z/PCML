@@ -38,6 +38,10 @@ import com.pmcl.core.auth.Account
 import com.pmcl.core.i18n.I18n
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.theme.LocalThemeState
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotContainer
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -119,7 +123,7 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
         }
 
         // 当前账号 + 皮肤预览
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+        Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.current", "当前账号"), colors = cardSlotColors("accounts.current"), elevation = glassCardElevation()) {
             Column(Modifier.padding(16.dp)) {
                 Text(I18n.t("accounts.current"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
@@ -182,7 +186,7 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
         if (sectionId == "skin") {
         // 自定义皮肤（仅离线账号）
         if (account?.getType() == Account.AccountType.OFFLINE) {
-            Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+            Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.skin", "自定义皮肤"), colors = cardSlotColors("accounts.skin"), elevation = glassCardElevation()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(I18n.t("accounts.custom_skin"), style = MaterialTheme.typography.titleSmall,
                          fontWeight = FontWeight.SemiBold)
@@ -268,7 +272,7 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
 
         if (sectionId == "offline") {
         // 离线登录卡片
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+        Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.offline", "离线登录"), colors = cardSlotColors("accounts.offline"), elevation = glassCardElevation()) {
             Column(Modifier.padding(16.dp)) {
                 Text(I18n.t("accounts.offline"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
@@ -290,7 +294,7 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
 
         if (sectionId == "microsoft") {
         // 微软登录卡片
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+        Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.microsoft", "微软登录"), colors = cardSlotColors("accounts.microsoft"), elevation = glassCardElevation()) {
             Column(Modifier.padding(16.dp)) {
                 Text(I18n.t("accounts.microsoft"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
@@ -354,7 +358,7 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
 
         if (sectionId == "github") {
         // GitHub 登录卡片
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+        Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.github", "GitHub 登录"), colors = cardSlotColors("accounts.github"), elevation = glassCardElevation()) {
             Column(Modifier.padding(16.dp)) {
                 Text(I18n.t("accounts.github"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
@@ -412,7 +416,7 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
 
         if (sectionId == "yggdrasil") {
         // 皮肤站登录卡片（authlib-injector / Yggdrasil）
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+        Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.yggdrasil", "皮肤站登录"), colors = cardSlotColors("accounts.yggdrasil"), elevation = glassCardElevation()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Palette, null, Modifier.size(18.dp),
@@ -613,10 +617,11 @@ private fun AccountRow(
 ) {
     val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.surfaceVariant
+    val rowSlot = cardSlotId("accounts.row", acc.getUsername())
     Surface(
-        color = glassContainerColor(containerColor),
+        color = cardSlotContainer(rowSlot, glassContainerColor(containerColor)),
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).cardSlot(rowSlot, acc.getUsername())
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -744,7 +749,8 @@ private fun SkinUploadCard(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
-    Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+    val uploadSlot = cardSlotId("accounts.upload", title)
+    Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot(uploadSlot, title), colors = cardSlotColors(uploadSlot), elevation = glassCardElevation()) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
@@ -862,9 +868,9 @@ private fun MicrosoftCapeCard(vm: LauncherViewModel) {
     val capes by vm.microsoftCapes.collectAsState()
     LaunchedEffect(Unit) { vm.refreshMicrosoftCapes() }
     Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder(),
+        modifier = Modifier.fillMaxWidth().glassCardBorder().cardSlot("accounts.cape", "披风"),
         shape = RoundedCornerShape(16.dp),
-        colors = glassCardColors(),
+        colors = cardSlotColors("accounts.cape"),
         elevation = glassCardElevation()
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

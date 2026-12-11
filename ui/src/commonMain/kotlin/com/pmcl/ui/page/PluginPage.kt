@@ -18,6 +18,9 @@ import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.core.plugin.PluginManager
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -358,17 +361,17 @@ private fun PluginCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder().clickable(
+        modifier = Modifier.fillMaxWidth().glassCardBorder().cardSlot(cardSlotId("plugin", info.name), info.name).clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             onClick = onClick
         ),
-        colors = glassCardColors(
+        colors = cardSlotColors(cardSlotId("plugin", info.name), glassCardColors(
             containerColor = if (isSelected)
                 MaterialTheme.colorScheme.primaryContainer
             else
                 MaterialTheme.colorScheme.surfaceVariant
-        ),
+        )),
         elevation = glassCardElevation(),
         shape = RoundedCornerShape(12.dp)
     ) {

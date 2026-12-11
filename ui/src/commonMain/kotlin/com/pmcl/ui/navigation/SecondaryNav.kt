@@ -28,6 +28,7 @@ object SecondaryNavRegistry {
             SecondarySection("launcher", "settings.section.launcher") { PmclIcons.Settings },
             SecondarySection("accounts", "settings.section.accounts") { PmclIcons.Accounts },
             SecondarySection("theme", "settings.section.theme") { PmclIcons.Palette },
+            SecondarySection("cards", "settings.section.cards") { PmclIcons.Image },
             SecondarySection("java", "settings.section.java") { PmclIcons.Terminal },
             SecondarySection("automation", "settings.section.automation") { PmclIcons.Bolt },
             SecondarySection("game", "settings.section.game") { PmclIcons.Launch },

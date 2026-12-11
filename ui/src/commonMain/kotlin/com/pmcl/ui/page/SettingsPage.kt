@@ -68,6 +68,8 @@ import com.pmcl.core.migration.GameDriveRelocation
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.theme.LocalThemeState
 import com.pmcl.ui.theme.installedLauncherFonts
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -125,6 +127,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
     val sectionTitleKey = when (sectionId) {
         "accounts" -> "settings.section.accounts"
         "theme" -> "settings.section.theme"
+        "cards" -> "settings.section.cards"
         "java" -> "settings.section.java"
         "automation" -> "settings.section.automation"
         "game" -> "settings.section.game"
@@ -166,6 +169,25 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         value = withContext(Dispatchers.IO) {
             runCatching { vm.core.runtime().getRecommendedMaxMemoryMb() }.getOrDefault(0L)
         }
+    }
+
+    if (sectionId == "cards") {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(if (com.pmcl.ui.animation.LocalPortrait.current) 0.dp else 16.dp)
+        ) {
+            TypewriterTitle(I18n.t("settings.section.cards"))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                I18n.t("settings.card_bg_desc"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline
+            )
+            Spacer(Modifier.height(12.dp))
+            CardBackgroundPage(Modifier.fillMaxWidth().weight(1f))
+        }
+        return
     }
 
     Column(
@@ -341,7 +363,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         }
 
         if (sectionId == "theme") {
-        ThemeSectionCard(I18n.t("settings.launcher_icons")) {
+        ThemeSectionCard(I18n.t("settings.launcher_icons"), "settings.theme.icons") {
                 val styles = listOf("modern", "classic")
                 val selected = if (com.pmcl.ui.navigation.PmclIconStyles.style.value == com.pmcl.ui.navigation.PmclIconStyles.Style.Classic) "classic" else "modern"
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -385,7 +407,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                      color = MaterialTheme.colorScheme.outline)
         }
         Spacer(Modifier.height(16.dp))
-        ThemeSectionCard(I18n.t("settings.theme.color")) {
+        ThemeSectionCard(I18n.t("settings.theme.color"), "settings.theme.color") {
                 Row(Modifier.agentSettingAnchor(vm, "followSystem"), verticalAlignment = Alignment.CenterVertically) {
                     Switch(
                         checked = themeState.followSystem,
@@ -535,7 +557,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         }
         Spacer(Modifier.height(16.dp))
 
-        ThemeSectionCard(I18n.t("settings.theme.background")) {
+        ThemeSectionCard(I18n.t("settings.theme.background"), "settings.theme.background") {
                 val parallaxBg by vm.parallaxBackground.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "parallax"), verticalAlignment = Alignment.CenterVertically) {
                     Switch(
@@ -661,7 +683,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         }
         Spacer(Modifier.height(16.dp))
 
-        ThemeSectionCard(I18n.t("settings.theme.effects")) {
+        ThemeSectionCard(I18n.t("settings.theme.effects"), "settings.theme.effects") {
                 val materialOn by vm.materialTheme.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "material"), verticalAlignment = Alignment.CenterVertically) {
                     Switch(
@@ -807,7 +829,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         }
         Spacer(Modifier.height(16.dp))
 
-        ThemeSectionCard(I18n.t("settings.theme.scale")) {
+        ThemeSectionCard(I18n.t("settings.theme.scale"), "settings.theme.scale") {
                 var uiScale by remember { mutableStateOf(pref.getUiScale()) }
                 Text(I18n.t("settings.ui_scale"), style = MaterialTheme.typography.labelMedium,
                      fontWeight = FontWeight.Medium)
@@ -857,7 +879,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         }
         Spacer(Modifier.height(16.dp))
 
-        ThemeSectionCard(I18n.t("settings.font")) {
+        ThemeSectionCard(I18n.t("settings.font"), "settings.theme.font") {
             val fonts = remember { installedLauncherFonts() }
             var fontMenu by remember { mutableStateOf(false) }
             val chosen = themeState.launcherFont
@@ -4856,9 +4878,10 @@ private fun JavaRuntimeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferenc
 @Composable
 private fun ThemeSectionCard(
     title: String,
+    slot: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+    Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot(slot, title), colors = cardSlotColors(slot), elevation = glassCardElevation()) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))

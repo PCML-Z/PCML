@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pmcl.core.friend.FriendIdentityManager
 import com.pmcl.core.i18n.I18n
+import com.pmcl.ui.theme.CardBackgrounds
+import com.pmcl.ui.theme.cardSlot
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -94,14 +96,17 @@ fun IdentityCard(
         modifier = modifier
             .clipToBounds()
             .clip(RoundedCornerShape(16.dp))
-            .glassCardBorder(),
+            .glassCardBorder()
+            .cardSlot("friend.identity", "好友身份"),
         shape = RoundedCornerShape(16.dp),
         colors = glassCardColors(containerColor = Color.Transparent),
         elevation = glassCardElevation()
     ) {
+        val usingCardImage = CardBackgrounds.resolve("friend.identity")?.image?.isNotBlank() == true
         Box(Modifier.fillMaxSize()) {
             // 背景层（使用 matchParentSize 跟随 Box 实际尺寸，不影响测量）
-            if (backgroundBitmap != null) {
+            // 卡片背景已经铺在这层下面，这里再铺实色或好友图会把它整块盖住。
+            if (!usingCardImage && backgroundBitmap != null) {
                 Image(
                     bitmap = backgroundBitmap,
                     contentDescription = null,
@@ -113,7 +118,7 @@ fun IdentityCard(
                     Modifier.matchParentSize()
                         .background(Color.White.copy(alpha = 0.4f))
                 )
-            } else {
+            } else if (!usingCardImage) {
                 Box(
                     Modifier.matchParentSize()
                         .background(MaterialTheme.colorScheme.surfaceVariant)

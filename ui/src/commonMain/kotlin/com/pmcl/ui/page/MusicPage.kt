@@ -37,6 +37,8 @@ import com.pmcl.music.lyrics.LyricsLine
 import com.pmcl.music.lyrics.LyricsParser
 import com.pmcl.music.player.PlaybackState
 import com.pmcl.music.source.LocalAudioSource
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotContainer
 import com.pmcl.ui.theme.glassContainerColor
 import com.pmcl.ui.theme.glassSurfaceVariantColor
 import com.pmcl.ui.util.decodeSampledBitmap
@@ -518,9 +520,9 @@ private fun NowPlayingCard(
     onSend: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).cardSlot("music.now_playing", track.title),
         shape = RoundedCornerShape(12.dp),
-        color = glassSurfaceVariantColor(),
+        color = cardSlotContainer("music.now_playing", glassSurfaceVariantColor()),
         tonalElevation = 1.dp
     ) {
         Column(Modifier.padding(16.dp)) {

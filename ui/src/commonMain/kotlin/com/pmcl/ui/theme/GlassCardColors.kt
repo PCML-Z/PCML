@@ -142,9 +142,12 @@ fun PmclCard(
     elevation: CardElevation = glassCardElevation(),
     border: BorderStroke? = null,
     onClick: (() -> Unit)? = null,
+    slot: String = "",
+    slotLabel: String = "",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val cardModifier = modifier.glassCardBorder().then(
+    val resolvedColors = if (slot.isBlank()) colors else cardSlotColors(slot, colors)
+    val cardModifier = modifier.glassCardBorder().cardSlot(slot, slotLabel).then(
         if (onClick == null) {
             Modifier
         } else {
@@ -158,7 +161,7 @@ fun PmclCard(
     Card(
         modifier = cardModifier,
         shape = shape,
-        colors = colors,
+        colors = resolvedColors,
         elevation = elevation,
         border = border,
         content = content

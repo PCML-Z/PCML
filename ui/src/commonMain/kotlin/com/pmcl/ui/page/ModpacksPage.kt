@@ -25,6 +25,9 @@ import com.pmcl.core.modpack.ModpackManager
 import com.pmcl.core.modpack.ThirdPartyPackCatalog
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.theme.LocalThemeState
+import com.pmcl.ui.theme.cardSlot
+import com.pmcl.ui.theme.cardSlotColors
+import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -179,7 +182,7 @@ fun ModpacksPage(vm: LauncherViewModel) {
         // 进度条
         if (progress != null) {
             val p = progress!!
-            Card(Modifier.fillMaxWidth().glassCardBorder(12.dp), shape = RoundedCornerShape(12.dp), colors = glassCardColors(), elevation = glassCardElevation()) {
+            Card(Modifier.fillMaxWidth().glassCardBorder(12.dp).cardSlot("modpack.progress", "整合包进度"), shape = RoundedCornerShape(12.dp), colors = cardSlotColors("modpack.progress"), elevation = glassCardElevation()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(p.getMessage() ?: I18n.t("common.processing"), style = MaterialTheme.typography.bodySmall)
                     if (p.getTotal() > 0) {
@@ -319,8 +322,9 @@ private fun ModpackCard(
     onToggleFilterSource: (String) -> Unit = {}
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    val packSlot = cardSlotId("modpack", mp.name)
 
-    Card(Modifier.fillMaxWidth().glassCardBorder(12.dp), shape = RoundedCornerShape(12.dp), colors = glassCardColors(), elevation = glassCardElevation()) {
+    Card(Modifier.fillMaxWidth().glassCardBorder(12.dp).cardSlot(packSlot, mp.name), shape = RoundedCornerShape(12.dp), colors = cardSlotColors(packSlot), elevation = glassCardElevation()) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically

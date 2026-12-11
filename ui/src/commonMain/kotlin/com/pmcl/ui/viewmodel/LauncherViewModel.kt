@@ -1924,6 +1924,15 @@ class LauncherViewModel {
     }
     fun clearSecondaryNavRequest() { _secondaryNavRequest.value = null }
 
+    /** 打开下载页的市场，并切到投影分页。 */
+    private val _openProjectionMarket = MutableStateFlow(false)
+    val openProjectionMarket: StateFlow<Boolean> = _openProjectionMarket.asStateFlow()
+    fun requestProjectionMarket() {
+        _openProjectionMarket.value = true
+        requestSecondaryNav("download", "market")
+    }
+    fun clearProjectionMarketRequest() { _openProjectionMarket.value = false }
+
     /** 智能体改了某项设置后加一，让已经打开的设置页跟着变。 */
     private val _settingsPulse = MutableStateFlow(0)
     val settingsPulse: StateFlow<Int> = _settingsPulse.asStateFlow()

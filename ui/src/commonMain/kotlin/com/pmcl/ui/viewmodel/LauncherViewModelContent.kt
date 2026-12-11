@@ -1027,6 +1027,41 @@ fun LauncherViewModel.refreshProjections() {
     }
 }
 
+fun LauncherViewModel.downloadProjection(url: String, fileName: String) {
+    scope.launch {
+        try {
+            val saved = withContext(Dispatchers.IO) {
+                val safe = fileName.replace(Regex("""[\\/:*?"<>|\u0000]"""), "_").trim()
+                    .ifBlank { "projection.litematic" }
+                val lower = safe.lowercase()
+                if (!lower.endsWith(".litematic") && !lower.endsWith(".schem") &&
+                    !lower.endsWith(".schematic") && !lower.endsWith(".nbt")
+                ) {
+                    throw java.io.IOException("bad-file")
+                }
+                val dir = projectionImportDir()
+                val dot = safe.lastIndexOf('.')
+                val stem = if (dot > 0) safe.substring(0, dot) else safe
+                val ext = if (dot > 0) safe.substring(dot) else ""
+                var target = dir.resolve(safe)
+                var n = 2
+                while (java.nio.file.Files.exists(target)) {
+                    target = dir.resolve("$stem-$n$ext")
+                    n++
+                }
+                core.downloads().downloadChunked(url, target) { }.get()
+                target.fileName.toString()
+            }
+            _status.value = I18n.t("status.projection_imported", saved)
+            refreshProjections()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _status.value = I18n.t("status.import_failed", e.message ?: I18n.t("common.unknown"))
+        }
+    }
+}
+
 fun LauncherViewModel.importProjection(filePath: String) {
     scope.launch {
         try {
