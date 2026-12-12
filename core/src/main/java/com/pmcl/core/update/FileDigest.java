@@ -8,13 +8,15 @@ import java.security.MessageDigest;
 import java.util.zip.ZipFile;
 
 final class FileDigest {
+    private static final int BUFFER_BYTES = 256 * 1024;
+
     private FileDigest() {}
 
     static String sha256(Path file) throws IOException {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             try (InputStream in = Files.newInputStream(file)) {
-                byte[] buf = new byte[8192];
+                byte[] buf = new byte[BUFFER_BYTES];
                 int n;
                 while ((n = in.read(buf)) != -1) md.update(buf, 0, n);
             }

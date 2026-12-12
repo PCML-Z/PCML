@@ -112,6 +112,10 @@ public final class HotUpdateDownloader {
             throw new IOException("热更新暂存路径越界: " + file.path());
         }
         Files.createDirectories(dest.getParent());
+        if (alreadyStaged(dest, file)) {
+            if (progress != null) progress.accept(file.size());
+            return;
+        }
         fetcher.fetch(url, dest, progress);
         if (Files.size(dest) != file.size()) {
             Files.deleteIfExists(dest);
@@ -122,6 +126,14 @@ public final class HotUpdateDownloader {
             Files.deleteIfExists(dest);
             throw new IOException("热更新文件校验失败: " + file.path());
         }
+    }
+
+    /** 上次中断后留在暂存目录、且已经对上清单的文件不再下载。 */
+    private static boolean alreadyStaged(Path dest, HotUpdateManifest.FileEntry file) throws IOException {
+        if (!Files.isRegularFile(dest) || Files.isSymbolicLink(dest)) return false;
+        if (Files.size(dest) != file.size()) return false;
+        if (!FileDigest.sha256(dest).equals(file.sha256())) return false;
+        return FileDigest.contentLooksValid(dest);
     }
 
     private static void report(long[] current, int index, long read, Consumer<Long> onProgress,

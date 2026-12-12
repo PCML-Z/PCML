@@ -8,6 +8,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.EnumSet;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -162,13 +164,50 @@ class HotUpdateTest {
         assertTrue(script.contains("kill -0 42"));
         assertTrue(script.contains("/Applications/PMCL.app/Contents/app/a.dat"));
         assertTrue(script.contains("/tmp/backup/a.dat"));
-        assertTrue(script.contains("osascript"));
+        assertEquals(1, script.split("osascript", -1).length - 1);
+        assertTrue(script.indexOf("/tmp/backup/a.dat") < script.indexOf("osascript"));
         String direct = HotUpdateInstaller.renderUnix(7, false, copies, List.of(), "", "", "", false);
         assertFalse(direct.contains("/tmp/backup/a.dat"));
+        assertFalse(direct.contains("osascript"));
+        assertTrue(direct.contains("--reflink=auto"));
         String windows = HotUpdateInstaller.renderWindows(9, copies, List.of("/Applications/PMCL.app/Contents/app/old.dat"),
                 "", "", "C:\\PMCL\\pmcl.exe", true);
         assertTrue(windows.contains("PID eq 9"));
         assertTrue(windows.contains("old.dat"));
+        assertTrue(windows.contains("chcp 65001"));
+    }
+
+    @Test
+    void installScriptAppliesStagedFiles(@TempDir Path root) throws Exception {
+        applyTree(root.resolve("writable"), true, false);
+        applyTree(root.resolve("linux-style"), false, false);
+    }
+
+    @Test
+    void installScriptElevatesWhenTheAppDirectoryIsLocked(@TempDir Path root) throws Exception {
+        applyTree(root.resolve("locked"), true, true);
+    }
+
+    @Test
+    void elevatedInstallerScriptCompiles() throws Exception {
+        if (!Files.isExecutable(Path.of("/usr/bin/osacompile"))) return;
+        String script = HotUpdateInstaller.renderUnix(1, true, List.of(), List.of(), "", "", "", false);
+        int start = script.indexOf("on run argv");
+        int end = script.indexOf("\nAPPLESCRIPT\n");
+        assertTrue(start > 0 && end > start, script);
+        Path src = Files.createTempFile("pmcl-admin", ".applescript");
+        Path out = Files.createTempFile("pmcl-admin", ".scpt");
+        try {
+            Files.writeString(src, script.substring(start, end) + "\n");
+            Process proc = new ProcessBuilder("/usr/bin/osacompile", "-o", out.toString(), src.toString())
+                    .redirectErrorStream(true)
+                    .start();
+            String err = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertEquals(0, proc.waitFor(), err);
+        } finally {
+            Files.deleteIfExists(src);
+            Files.deleteIfExists(out);
+        }
     }
 
     @Test
@@ -205,6 +244,53 @@ class HotUpdateTest {
     }
 
     @Test
+    void unchangedEntrySkipsHashWhenSizeMatches(@TempDir Path root) throws Exception {
+        Path app = root.resolve("app");
+        Files.createDirectories(app);
+        byte[] published = "same".getBytes(StandardCharsets.UTF_8);
+        Files.write(app.resolve("keep.dat"), "XXXX".getBytes(StandardCharsets.UTF_8));
+        HotUpdateManifest.FileEntry keep = file("app/keep.dat", published);
+        HotUpdateManifest next = HotUpdateManifest.verified("2", "", "sig", List.of(keep));
+        HotUpdateManifest previous = HotUpdateManifest.verified("1", "", "sig", List.of(keep));
+        HotUpdatePlanner.Plan plan = HotUpdatePlanner.plan(app, next, previous, MAC);
+        assertTrue(plan.downloads().isEmpty());
+
+        Files.writeString(app.resolve("keep.dat"), "no");
+        HotUpdatePlanner.Plan shortFile = HotUpdatePlanner.plan(app, next, previous, MAC);
+        assertEquals(List.of("app/keep.dat"), shortFile.downloads().stream().map(HotUpdateManifest.FileEntry::path).toList());
+    }
+
+    @Test
+    void changedHashStillDownloadsSameSizeFile(@TempDir Path root) throws Exception {
+        Path app = root.resolve("app");
+        Files.createDirectories(app);
+        byte[] local = "XXXX".getBytes(StandardCharsets.UTF_8);
+        Files.write(app.resolve("keep.dat"), local);
+        HotUpdateManifest.FileEntry nextFile = file("app/keep.dat", "same".getBytes(StandardCharsets.UTF_8));
+        HotUpdateManifest.FileEntry previousFile = file("app/keep.dat", local);
+        HotUpdateManifest next = HotUpdateManifest.verified("2", "", "sig", List.of(nextFile));
+        HotUpdateManifest previous = HotUpdateManifest.verified("1", "", "sig", List.of(previousFile));
+        HotUpdatePlanner.Plan plan = HotUpdatePlanner.plan(app, next, previous, MAC);
+        assertEquals(List.of("app/keep.dat"), plan.downloads().stream().map(HotUpdateManifest.FileEntry::path).toList());
+    }
+
+    @Test
+    void stagedFileIsNotDownloadedAgain(@TempDir Path root) throws Exception {
+        byte[] bytes = "alpha-bytes".getBytes(StandardCharsets.UTF_8);
+        HotUpdateManifest.FileEntry entry = file("app/a.dat", bytes);
+        Path dest = root.resolve("app/a.dat");
+        Files.createDirectories(dest.getParent());
+        Files.write(dest, bytes);
+        AtomicInteger calls = new AtomicInteger();
+        HotUpdateDownloader.stage(root, List.of(entry), null, null, (url, file, progress) -> {
+            calls.incrementAndGet();
+            throw new IOException("不应再次下载");
+        });
+        assertEquals(0, calls.get());
+        assertEquals("alpha-bytes", Files.readString(dest));
+    }
+
+    @Test
     void badDownloadIsDeleted(@TempDir Path root) throws Exception {
         byte[] good = "good-bytes".getBytes(StandardCharsets.UTF_8);
         HotUpdateManifest.FileEntry entry = file("app/a.dat", good);
@@ -213,6 +299,85 @@ class HotUpdateTest {
                         Files.writeString(dest, "tampered!!")));
         assertTrue(error.getMessage().contains("校验失败"));
         assertFalse(Files.exists(root.resolve("app/a.dat")));
+    }
+
+    private static void applyTree(Path root, boolean mac, boolean lockApp) throws Exception {
+        Path app = root.resolve("My PMCL.app").resolve("Contents").resolve("app");
+        Path staging = root.resolve("staging");
+        Path backup = root.resolve("backup").resolve("app").resolve("sub").resolve("keep.dat");
+        Files.createDirectories(app.resolve("sub"));
+        Files.createDirectories(staging.resolve("app").resolve("sub"));
+        Path live = app.resolve("sub").resolve("keep.dat");
+        Path staged = staging.resolve("app").resolve("sub").resolve("keep.dat");
+        Path old = app.resolve("gone.dat");
+        Files.writeString(live, "old-bytes");
+        Files.writeString(old, "remove-me");
+        Files.writeString(staged, "new-bytes");
+        Path manifestSrc = root.resolve("manifest.json");
+        Path manifestDest = root.resolve("updates").resolve("installed-hotupdate.json");
+        Files.writeString(manifestSrc, "{\"version\":\"9\"}");
+        Path restarted = root.resolve("restarted");
+        Path relaunch = root.resolve("relaunch.sh");
+        Files.writeString(relaunch, "#!/bin/sh\n/usr/bin/touch '"
+                + restarted.toString().replace("'", "'\"'\"'") + "'\n");
+        relaunch.toFile().setExecutable(true);
+        Process dead = new ProcessBuilder("/usr/bin/true").start();
+        dead.waitFor();
+        String script = HotUpdateInstaller.renderUnix(
+                dead.pid(), mac,
+                java.util.Collections.singletonList(new String[] {
+                        staged.toString(), live.toString(), backup.toString()
+                }),
+                List.of(old.toString()),
+                manifestSrc.toString(), manifestDest.toString(),
+                relaunch.toString(), true);
+        Path stub = Path.of("/tmp", "pmcl-osa-stub-" + ProcessHandle.current().pid() + "-" + root.getFileName());
+        if (mac) {
+            String stubBody = lockApp
+                    ? "#!/bin/sh\n/bin/chmod -R u+w \"$PMCL_TEST_UNLOCK\"\n/bin/sh \"$2\" \"$3\" \"$4\" \"$5\"\n"
+                    : "#!/bin/sh\necho elevated >&2\nexit 1\n";
+            Files.writeString(stub, stubBody);
+            stub.toFile().setExecutable(true);
+            script = script.replace("/usr/bin/osascript", stub.toString());
+        }
+        Path scriptFile = root.resolve("apply.sh");
+        Path log = root.resolve("apply.log");
+        Files.writeString(scriptFile, script);
+        boolean locked = false;
+        try {
+            if (lockApp) {
+                var readOnly = EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE);
+                Files.setPosixFilePermissions(app.resolve("sub"), readOnly);
+                Files.setPosixFilePermissions(app, readOnly);
+                locked = true;
+            }
+            ProcessBuilder pb = new ProcessBuilder("/bin/sh", scriptFile.toString());
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(log.toFile());
+            if (lockApp) pb.environment().put("PMCL_TEST_UNLOCK", app.toString());
+            Process proc = pb.start();
+            boolean finished = proc.waitFor(15, TimeUnit.SECONDS);
+            String output = Files.exists(log) ? Files.readString(log) : "";
+            if (!finished) {
+                proc.destroyForcibly();
+                throw new AssertionError("安装脚本没有结束\n" + output + "\n" + script);
+            }
+            assertEquals(0, proc.exitValue(), output + "\n" + script);
+            assertEquals("new-bytes", Files.readString(live));
+            assertEquals("old-bytes", Files.readString(backup));
+            assertFalse(Files.exists(old));
+            assertEquals("{\"version\":\"9\"}", Files.readString(manifestDest));
+            for (int i = 0; i < 50 && !Files.exists(restarted); i++) Thread.sleep(20);
+            assertTrue(Files.exists(restarted), output);
+            if (mac && !lockApp) assertFalse(output.contains("elevated"), output);
+        } finally {
+            if (locked) {
+                var writable = EnumSet.allOf(PosixFilePermission.class);
+                Files.setPosixFilePermissions(app, writable);
+                Files.setPosixFilePermissions(app.resolve("sub"), writable);
+            }
+            Files.deleteIfExists(stub);
+        }
     }
 
     private static HotUpdateManifest.FileEntry entry(String path, String sha, long size) {

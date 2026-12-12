@@ -50,12 +50,13 @@ public final class HotUpdateInstaller {
         Files.createDirectories(scriptDir);
         if (os.contains("win")) {
             Path script = Files.createTempFile(scriptDir, "pmcl-hot-", ".cmd");
-            Files.writeString(script, renderWindows(pid, copies, deleteDest, manifestSrc, manifestDest,
+            Path log = scriptDir.resolve("last-apply.log");
+            Files.writeString(script, "\uFEFF" + renderWindows(pid, copies, deleteDest, manifestSrc, manifestDest,
                     restart, backupFirst), StandardCharsets.UTF_8);
             new ProcessBuilder("cmd.exe", "/c", script.toString())
                     .redirectInput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .redirectOutput(log.toFile())
+                    .redirectErrorStream(true)
                     .start();
         } else {
             Path script = Files.createTempFile(scriptDir, "pmcl-hot-", ".sh");
@@ -68,10 +69,11 @@ public final class HotUpdateInstaller {
                         PosixFilePermission.OWNER_EXECUTE));
             } catch (UnsupportedOperationException ignored) {
             }
+            Path log = scriptDir.resolve("last-apply.log");
             new ProcessBuilder("/bin/sh", script.toString())
                     .redirectInput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .redirectOutput(log.toFile())
+                    .redirectErrorStream(true)
                     .start();
         }
     }
@@ -82,35 +84,65 @@ public final class HotUpdateInstaller {
         StringBuilder sh = new StringBuilder();
         sh.append("#!/bin/sh\nset -eu\n")
                 .append("while kill -0 ").append(pid).append(" 2>/dev/null; do sleep 0.2; done\n");
+        if (mac) {
+            sh.append("fail_src=$(mktemp)\nfail_dst=$(mktemp)\nfail_rm=$(mktemp)\n")
+                    .append("admin=\"\"\n")
+                    .append("trap 'rm -f \"$fail_src\" \"$fail_dst\" \"$fail_rm\"; [ -z \"$admin\" ] || rm -f \"$admin\"' EXIT\n");
+        }
         sh.append("copy_file() {\n")
                 .append("  mkdir -p \"$(dirname \"$2\")\"\n");
         if (mac) {
-            sh.append("  if ! /bin/cp -f \"$1\" \"$2\"; then\n")
-                    .append("    /usr/bin/osascript - \"$1\" \"$2\" <<'APPLESCRIPT'\n")
-                    .append("on run argv\n")
-                    .append("  set src to item 1 of argv\n")
-                    .append("  set dest to item 2 of argv\n")
-                    .append("  do shell script \"d=$(dirname \" & quoted form of dest & \"); /bin/mkdir -p \\\"$d\\\" && /bin/cp -f \" & quoted form of src & \" \" & quoted form of dest with administrator privileges\n")
-                    .append("end run\n")
-                    .append("APPLESCRIPT\n")
-                    .append("  fi\n");
+            sh.append("  if /bin/cp -c -f \"$1\" \"$2\" 2>/dev/null; then return 0; fi\n")
+                    .append("  if /bin/cp -f \"$1\" \"$2\"; then return 0; fi\n")
+                    .append("  printf '%s\\n' \"$1\" >> \"$fail_src\"\n")
+                    .append("  printf '%s\\n' \"$2\" >> \"$fail_dst\"\n");
         } else {
-            sh.append("  /bin/cp -f \"$1\" \"$2\"\n");
+            sh.append("  if /bin/cp --reflink=auto -f \"$1\" \"$2\" 2>/dev/null; then return 0; fi\n")
+                    .append("  /bin/cp -f \"$1\" \"$2\"\n");
         }
         sh.append("}\n");
         for (String[] copy : copies) {
             if (backupFirst) {
                 sh.append("if [ -f ").append(shellQuote(copy[1])).append(" ]; then\n")
                         .append("  mkdir -p \"$(dirname ").append(shellQuote(copy[2])).append(")\"\n")
-                        .append("  /bin/cp -f ").append(shellQuote(copy[1])).append(' ')
-                        .append(shellQuote(copy[2])).append("\n")
+                        .append(fastCopy(mac, copy[1], copy[2]))
                         .append("fi\n");
             }
             sh.append("copy_file ").append(shellQuote(copy[0])).append(' ')
                     .append(shellQuote(copy[1])).append("\n");
         }
         for (String dest : deletes) {
-            sh.append("rm -f -- ").append(shellQuote(dest)).append("\n");
+            if (mac) {
+                sh.append("if ! rm -f -- ").append(shellQuote(dest)).append("; then\n")
+                        .append("  printf '%s\\n' ").append(shellQuote(dest)).append(" >> \"$fail_rm\"\n")
+                        .append("fi\n");
+            } else {
+                sh.append("rm -f -- ").append(shellQuote(dest)).append("\n");
+            }
+        }
+        if (mac) {
+            sh.append("if [ -s \"$fail_src\" ] || [ -s \"$fail_rm\" ]; then\n")
+                    .append("  admin=$(mktemp)\n")
+                    .append("  cat > \"$admin\" << 'PMCL_ADMIN_EOF'\n")
+                    .append("#!/bin/sh\n")
+                    .append("set -eu\n")
+                    .append("while IFS= read -r src <&3 && IFS= read -r dst <&4; do\n")
+                    .append("  [ -n \"$src\" ] && [ -n \"$dst\" ] || continue\n")
+                    .append("  /bin/mkdir -p \"$(dirname \"$dst\")\"\n")
+                    .append("  /bin/cp -f \"$src\" \"$dst\"\n")
+                    .append("done 3< \"$1\" 4< \"$2\"\n")
+                    .append("while IFS= read -r path; do\n")
+                    .append("  [ -n \"$path\" ] || continue\n")
+                    .append("  /bin/rm -f -- \"$path\"\n")
+                    .append("done < \"$3\"\n")
+                    .append("PMCL_ADMIN_EOF\n")
+                    .append("  /bin/chmod +x \"$admin\"\n")
+                    .append("  /usr/bin/osascript - \"$admin\" \"$fail_src\" \"$fail_dst\" \"$fail_rm\" <<'APPLESCRIPT'\n")
+                    .append("on run argv\n")
+                    .append("  do shell script \"/bin/sh \" & quoted form of (item 1 of argv as text) & \" \" & quoted form of (item 2 of argv as text) & \" \" & quoted form of (item 3 of argv as text) & \" \" & quoted form of (item 4 of argv as text) with administrator privileges\n")
+                    .append("end run\n")
+                    .append("APPLESCRIPT\n")
+                    .append("fi\n");
         }
         if (manifestSrc != null && !manifestSrc.isBlank()) {
             sh.append("mkdir -p \"$(dirname ").append(shellQuote(manifestDest)).append(")\"\n")
@@ -127,7 +159,7 @@ public final class HotUpdateInstaller {
     static String renderWindows(long pid, List<String[]> copies, List<String> deletes,
                                 String manifestSrc, String manifestDest, String restart,
                                 boolean backupFirst) throws IOException {
-        StringBuilder cmd = new StringBuilder("@echo off\r\n");
+        StringBuilder cmd = new StringBuilder("@echo off\r\nchcp 65001 >NUL\r\n");
         cmd.append(":wait\r\n")
                 .append("tasklist /FI \"PID eq ").append(pid)
                 .append("\" 2>NUL | find \"").append(pid).append("\" >NUL\r\n")
@@ -159,6 +191,13 @@ public final class HotUpdateInstaller {
         }
         cmd.append("del /Q \"%~f0\"\r\n");
         return cmd.toString();
+    }
+
+    private static String fastCopy(boolean mac, String src, String dest) {
+        String from = shellQuote(src);
+        String to = shellQuote(dest);
+        String clone = mac ? "/bin/cp -c -f " : "/bin/cp --reflink=auto -f ";
+        return "  if ! " + clone + from + " " + to + " 2>/dev/null; then /bin/cp -f " + from + " " + to + "; fi\n";
     }
 
     private static String parentWin(String path) throws IOException {

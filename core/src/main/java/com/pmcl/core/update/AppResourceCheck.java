@@ -123,14 +123,20 @@ public final class AppResourceCheck {
     }
 
     static List<String> mismatches(Path appDir, List<HotUpdateManifest.FileEntry> expected) throws IOException {
-        List<String> broken = new ArrayList<>();
-        for (HotUpdateManifest.FileEntry file : expected) {
+        if (expected.isEmpty()) return List.of();
+        boolean[] bad = new boolean[expected.size()];
+        UpdateWorkers.parallel(expected.size(), "pmcl-hotupdate-check", i -> {
+            HotUpdateManifest.FileEntry file = expected.get(i);
             Path dest = resolve(appDir, file.path());
             if (!Files.isRegularFile(dest) || Files.size(dest) != file.size()
                     || !FileDigest.sha256(dest).equals(file.sha256())
                     || !FileDigest.contentLooksValid(dest)) {
-                broken.add(file.path());
+                bad[i] = true;
             }
+        });
+        List<String> broken = new ArrayList<>();
+        for (int i = 0; i < expected.size(); i++) {
+            if (bad[i]) broken.add(expected.get(i).path());
         }
         return broken;
     }
