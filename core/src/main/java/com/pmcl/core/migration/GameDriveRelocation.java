@@ -502,23 +502,18 @@ public final class GameDriveRelocation {
     }
 
     private void copyFile(Path file, Path target, long size, Progressor progress) throws IOException {
-        Files.createDirectories(target.getParent());
-        if (size < 1024 * 1024) {
-            Files.copy(file, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            progress.add(size);
-            return;
-        }
-        try (InputStream in = Files.newInputStream(file);
-             OutputStream out = Files.newOutputStream(target,
-                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
-            byte[] buf = new byte[1024 * 1024];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                checkCancel();
-                out.write(buf, 0, n);
-                progress.add(n);
+        com.pmcl.core.util.FileUtils.replaceAtomically(target, tmp -> {
+            try (InputStream in = Files.newInputStream(file);
+                 OutputStream out = Files.newOutputStream(tmp)) {
+                byte[] buf = new byte[size < 1024 * 1024 ? 8192 : 1024 * 1024];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    checkCancel();
+                    out.write(buf, 0, n);
+                    progress.add(n);
+                }
             }
-        }
+        });
     }
 
     private void copyLink(Path link, Path target, Progressor progress) throws IOException {

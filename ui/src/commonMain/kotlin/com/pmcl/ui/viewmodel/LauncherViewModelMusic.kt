@@ -793,8 +793,7 @@ fun LauncherViewModel.importMusicLyrics(
                 val parsed = LyricsParser.parse(text)
                 if (parsed.isEmpty()) return@withContext emptyList()
                 val dest = importedLyricsFile(track)
-                dest.parentFile.mkdirs()
-                dest.writeText(text, Charsets.UTF_8)
+                com.pmcl.core.util.FileUtils.atomicWriteString(dest.toPath(), text)
                 parsed
             }
             if (lines.isEmpty()) {

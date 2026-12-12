@@ -188,13 +188,7 @@ class PairingManager(private val dataFile: Path) {
             }
             obj.add("devices", arr)
 
-            val tmp = dataFile.resolveSibling(dataFile.fileName.toString() + ".tmp")
-            Files.write(tmp, gson.toJson(obj).toByteArray(StandardCharsets.UTF_8))
-            try {
-                Files.move(tmp, dataFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(tmp, dataFile, StandardCopyOption.REPLACE_EXISTING)
-            }
+            com.pmcl.core.util.FileUtils.atomicWriteString(dataFile, gson.toJson(obj))
         } catch (e: Exception) {
             System.err.println("[PairingManager] 持久化失败: ${e.message}")
             e.printStackTrace()

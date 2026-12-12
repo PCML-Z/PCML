@@ -1958,7 +1958,7 @@ public final class LaunchProfileBuilder {
             java.nio.file.Files.createDirectories(fpFile.getParent());
             StringBuilder sb = new StringBuilder();
             fp.forEach((k, v) -> sb.append(k).append('\t').append(v).append('\n'));
-            java.nio.file.Files.writeString(fpFile, sb.toString(), java.nio.charset.StandardCharsets.UTF_8);
+            com.pmcl.core.util.FileUtils.atomicWriteString(fpFile, sb.toString());
         } catch (IOException ignored) {
             // 写入失败不影响启动，下次会全量提取
         }
@@ -2070,9 +2070,7 @@ public final class LaunchProfileBuilder {
             throw new IOException("无法加载 PmclBootstrap.class 字节码"
                     + (classBytes == null ? "(null)" : "(" + classBytes.length + " 字节)"));
         }
-        java.nio.file.Files.write(classFile, classBytes,
-                java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+        com.pmcl.core.util.FileUtils.atomicWriteBytes(classFile, classBytes);
         System.err.println("[PMCL 兼容层] PmclBootstrap.class 已提取: " + classFile
                 + " (" + classBytes.length + " 字节)");
 
@@ -2214,7 +2212,7 @@ public final class LaunchProfileBuilder {
                     + "    </Root>\n"
                     + "  </Loggers>\n"
                     + "</Configuration>\n";
-            java.nio.file.Files.writeString(config, content, java.nio.charset.StandardCharsets.UTF_8);
+            com.pmcl.core.util.FileUtils.atomicWriteString(config, content);
             return config;
         } catch (IOException e) {
             System.err.println("[LaunchProfile] 生成默认 log4j2 配置失败: " + e.getMessage());
@@ -2309,7 +2307,7 @@ public final class LaunchProfileBuilder {
             content = content.replace("filePattern=\"logs/",
                     "filePattern=\"" + absLogs + "/");
             // 写入改写后的副本（target），原文件 .orig 保持不变
-            java.nio.file.Files.writeString(target, content, java.nio.charset.StandardCharsets.UTF_8);
+            com.pmcl.core.util.FileUtils.atomicWriteString(target, content);
             return target;
         } catch (Exception e) {
             System.err.println("[LaunchProfileBuilder] resolveLog4jConfig 失败 ("

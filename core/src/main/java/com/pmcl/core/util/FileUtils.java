@@ -50,16 +50,37 @@ public final class FileUtils {
      * 先写完临时文件再换名。进程在写入中途退出时，原来的文件还在。
      */
     public static void atomicWriteString(Path file, String content) throws IOException {
+        atomicWriteBytes(file, (content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 先写完临时文件再换名。写入中断时，原来的文件还在。 */
+    public static void atomicWriteBytes(Path file, byte[] content) throws IOException {
+        byte[] bytes = content == null ? new byte[0] : content;
+        replaceAtomically(file, tmp -> Files.write(tmp, bytes));
+    }
+
+    /**
+     * 把完整内容写到临时文件，成功后再换成目标。
+     * {@code writer} 抛错或没写完时，目标文件保持原样，临时文件会被删掉。
+     */
+    public static void replaceAtomically(Path file, AtomicWriter writer) throws IOException {
         Path parent = file.getParent();
         if (parent != null) Files.createDirectories(parent);
         Path tmp = tempSibling(file);
         try {
-            Files.writeString(tmp, content == null ? "" : content, StandardCharsets.UTF_8);
+            writer.write(tmp);
             atomicMove(tmp, file);
-        } catch (IOException e) {
+        } catch (Exception e) {
             try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
-            throw e;
+            if (e instanceof IOException io) throw io;
+            if (e instanceof RuntimeException runtime) throw runtime;
+            throw new IOException(e);
         }
+    }
+
+    @FunctionalInterface
+    public interface AtomicWriter {
+        void write(Path tempFile) throws IOException;
     }
 
     /** 递归删除目录（或单文件）；不存在则忽略。 */

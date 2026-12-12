@@ -162,8 +162,8 @@ public final class DedicatedServerManager {
     }
 
     static void writeEula(Path dir) throws IOException {
-        Files.writeString(dir.resolve("eula.txt"),
-                "# https://aka.ms/MinecraftEULA\neula=true\n", StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(dir.resolve("eula.txt"),
+                "# https://aka.ms/MinecraftEULA\neula=true\n");
     }
 
     static List<String> startCommand(Path dir, int memoryMb, String javaExe) throws IOException {

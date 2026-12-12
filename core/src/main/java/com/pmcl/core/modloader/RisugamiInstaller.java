@@ -168,8 +168,6 @@ public final class RisugamiInstaller implements ModLoaderInstaller {
      * 将 ModLoader zip 中的 class 合并进 client jar，并删除 META-INF 签名文件。
      */
     static void mergeJarmod(Path clientJar, Path modloaderZip, Path outJar) throws IOException {
-        Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
-        Files.createDirectories(outJar.getParent());
         Map<String, byte[]> entries = new LinkedHashMap<>();
         try (ZipFile base = new ZipFile(clientJar.toFile())) {
             Enumeration<? extends ZipEntry> en = base.entries();
@@ -194,13 +192,14 @@ public final class RisugamiInstaller implements ModLoaderInstaller {
                 zis.closeEntry();
             }
         }
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
-            for (Map.Entry<String, byte[]> e : entries.entrySet()) {
-                zos.putNextEntry(new ZipEntry(e.getKey()));
-                zos.write(e.getValue());
-                zos.closeEntry();
+        com.pmcl.core.util.FileUtils.replaceAtomically(outJar, tmp -> {
+            try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
+                for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+                    zos.putNextEntry(new ZipEntry(e.getKey()));
+                    zos.write(e.getValue());
+                    zos.closeEntry();
+                }
             }
-        }
-        Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
+        });
     }
 }

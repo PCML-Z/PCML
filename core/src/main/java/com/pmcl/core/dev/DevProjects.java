@@ -570,8 +570,7 @@ public final class DevProjects {
     }
 
     private static void write(Path file, String text) throws IOException {
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text, StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(file, text);
     }
 
     private static String author() {

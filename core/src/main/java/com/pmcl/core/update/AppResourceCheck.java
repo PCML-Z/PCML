@@ -200,8 +200,7 @@ public final class AppResourceCheck {
             array.add(item);
         }
         o.add("files", array);
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, o.toString(), StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(file, o.toString());
     }
 
     private static List<HotUpdateManifest.FileEntry> readBaseline(Path file) throws IOException {
@@ -243,8 +242,7 @@ public final class AppResourceCheck {
                 }
             }
             int next = count + 1;
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, key + "\n" + next + "\n", StandardCharsets.UTF_8);
+            com.pmcl.core.util.FileUtils.atomicWriteString(file, key + "\n" + next + "\n");
             return next;
         }
 

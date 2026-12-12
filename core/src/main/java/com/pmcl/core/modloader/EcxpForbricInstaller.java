@@ -233,7 +233,7 @@ public final class EcxpForbricInstaller implements ModLoaderInstaller {
         JsonObject root = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
         root.addProperty("id", id);
         Path renamed = stock.resolve(id + ".json");
-        Files.writeString(renamed, root.toString(), StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(renamed, root.toString());
         Files.deleteIfExists(json);
         Path target = versionsDir.resolve(id);
         deleteTree(target);
@@ -277,7 +277,7 @@ public final class EcxpForbricInstaller implements ModLoaderInstaller {
             rewriteArray(arguments.get("game"), pathRewrites);
             rewriteArray(arguments.get("jvm"), pathRewrites);
         }
-        Files.writeString(profileJson, root.toString(), StandardCharsets.UTF_8);
+        com.pmcl.core.util.FileUtils.atomicWriteString(profileJson, root.toString());
     }
 
     static String suffixCoordinate(String name) {

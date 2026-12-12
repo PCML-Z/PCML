@@ -579,18 +579,7 @@ internal fun saveFile(root: Path, file: Path, text: String) {
     if (readOnlyPath(root, file) || !isTextFile(file)) throw IllegalStateException("read only")
     val bytes = text.toByteArray(StandardCharsets.UTF_8)
     if (bytes.size > MAX_EDIT_BYTES) throw IllegalStateException("too large")
-    val dir = file.parent ?: throw IllegalStateException("no parent")
-    val tmp = dir.resolve(file.fileName.toString() + ".pmcl-studio.tmp")
-    try {
-        Files.write(tmp, bytes)
-        try {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
-        }
-    } finally {
-        Files.deleteIfExists(tmp)
-    }
+    com.pmcl.core.util.FileUtils.atomicWriteBytes(file, bytes)
 }
 
 internal fun formatDuration(seconds: Long): String {

@@ -4,10 +4,8 @@ import com.pmcl.core.LauncherConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -90,7 +88,7 @@ public final class MacGameMode {
         Path plist = contents.resolve("Info.plist");
         String xml = infoPlist();
         if (!Files.exists(plist) || !xml.equals(Files.readString(plist))) {
-            Files.writeString(plist, xml);
+            com.pmcl.core.util.FileUtils.atomicWriteString(plist, xml);
         }
         byte[] bytes;
         try (InputStream in = MacGameMode.class.getResourceAsStream(RESOURCE)) {
@@ -106,17 +104,11 @@ public final class MacGameMode {
                 && Files.exists(stamp)
                 && digest.equals(Files.readString(stamp).trim());
         if (!current) {
-            Path tmp = macos.resolve(EXECUTABLE + ".tmp");
-            Files.write(tmp, bytes);
-            try {
-                Files.move(tmp, exe, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, exe, StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.pmcl.core.util.FileUtils.atomicWriteBytes(exe, bytes);
             if (!exe.toFile().setExecutable(true, false)) {
                 throw new IOException("cannot mark executable: " + exe);
             }
-            Files.writeString(stamp, digest + "\n");
+            com.pmcl.core.util.FileUtils.atomicWriteString(stamp, digest + "\n");
         }
         return exe;
     }

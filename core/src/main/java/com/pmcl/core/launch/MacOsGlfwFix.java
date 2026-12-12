@@ -97,7 +97,7 @@ public final class MacOsGlfwFix {
             Files.setPosixFilePermissions(dest, perms);
         } catch (UnsupportedOperationException ignored) {
         }
-        Files.writeString(marker, MARKER_VALUE);
+        com.pmcl.core.util.FileUtils.atomicWriteString(marker, MARKER_VALUE);
         clearQuarantine(dest);
         System.err.println("[PMCL] 已注入现代 GLFW (" + GLFW_LWJGL_VER
                 + (arm ? " arm64" : " x86_64") + ") → " + dest);
@@ -126,14 +126,7 @@ public final class MacOsGlfwFix {
                 return dest;
             }
         }
-        Files.createDirectories(dest.getParent());
-        Path tmp = dest.resolveSibling(dest.getFileName() + ".tmp");
-        Files.write(tmp, expected);
-        try {
-            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
-        }
+        com.pmcl.core.util.FileUtils.atomicWriteBytes(dest, expected);
         clearQuarantine(dest);
         System.err.println("[PMCL] 已准备 GLFW icon-fix agent → " + dest);
         return dest;
@@ -173,30 +166,31 @@ public final class MacOsGlfwFix {
     }
 
     private static void extractGlfwDylib(Path jar, Path dest) throws IOException {
-        Path tmp = dest.resolveSibling("libglfw.dylib.pmcl-tmp");
-        Files.deleteIfExists(tmp);
+        Path tmp = com.pmcl.core.util.FileUtils.tempSibling(dest);
         boolean found = false;
-        try (InputStream in = Files.newInputStream(jar);
-             ZipInputStream zis = new ZipInputStream(in)) {
-            ZipEntry e;
-            while ((e = zis.getNextEntry()) != null) {
-                if (e.isDirectory()) continue;
-                String name = e.getName().replace('\\', '/');
-                String base = name.substring(name.lastIndexOf('/') + 1);
-                if (!"libglfw.dylib".equalsIgnoreCase(base)) continue;
-                Files.copy(zis, tmp, StandardCopyOption.REPLACE_EXISTING);
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            throw new IOException("JAR 中未找到 libglfw.dylib: " + jar);
-        }
         try {
-            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
-            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
+            try (InputStream in = Files.newInputStream(jar);
+                 ZipInputStream zis = new ZipInputStream(in)) {
+                ZipEntry e;
+                while ((e = zis.getNextEntry()) != null) {
+                    if (e.isDirectory()) continue;
+                    String name = e.getName().replace('\\', '/');
+                    String base = name.substring(name.lastIndexOf('/') + 1);
+                    if (!"libglfw.dylib".equalsIgnoreCase(base)) continue;
+                    Files.copy(zis, tmp, StandardCopyOption.REPLACE_EXISTING);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                throw new IOException("JAR 中未找到 libglfw.dylib: " + jar);
+            }
+            com.pmcl.core.util.FileUtils.atomicMove(tmp, dest);
+            tmp = null;
+        } finally {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
+            }
         }
     }
 

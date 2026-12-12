@@ -67,7 +67,7 @@ public final class MenuBackgroundManager implements MenuBackgroundProvider {
             Path resourcePacksDir = gameDir.resolve("resourcepacks");
             Files.createDirectories(resourcePacksDir);
             Path target = resourcePacksDir.resolve(PACK_FILE_NAME);
-            Files.copy(cachedZip, target, StandardCopyOption.REPLACE_EXISTING);
+            com.pmcl.core.util.FileUtils.replaceAtomically(target, tmp -> Files.copy(cachedZip, tmp));
             return PACK_FILE_NAME;
         } catch (Throwable e) {
             System.err.println("[MenuBackground] 安装失败: " + e.getMessage());
@@ -84,8 +84,10 @@ public final class MenuBackgroundManager implements MenuBackgroundProvider {
         if (frames.isEmpty()) return false;
 
         int packFormat = resolvePackFormat(mcVersion);
-        try (ZipOutputStream zos = new ZipOutputStream(
-                Files.newOutputStream(outputPath), StandardCharsets.UTF_8)) {
+        try {
+            com.pmcl.core.util.FileUtils.replaceAtomically(outputPath, tmp -> {
+            try (ZipOutputStream zos = new ZipOutputStream(
+                Files.newOutputStream(tmp), StandardCharsets.UTF_8)) {
             // pack.mcmeta：用 supported_formats 范围覆盖 1.13-1.21+，避免 MC 1.20.5+ 因
             // pack_format 不匹配直接拒绝加载资源包。pack_format 字段仍填合理值作为 fallback
             // （旧版本 MC 不识别 supported_formats，只看 pack_format）。
@@ -108,6 +110,8 @@ public final class MenuBackgroundManager implements MenuBackgroundProvider {
                 ImageIO.write(square, "png", zos);
                 zos.closeEntry();
             }
+            }
+            });
             return true;
         } catch (IOException e) {
             System.err.println("[MenuBackground] 生成资源包失败: " + e.getMessage());

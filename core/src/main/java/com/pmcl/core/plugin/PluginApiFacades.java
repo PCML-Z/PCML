@@ -1845,8 +1845,7 @@ final class PluginApiFacades {
             public void writeText(Path path, String content) {
                 Path p = requireWritable(path);
                 try {
-                    if (p.getParent() != null) Files.createDirectories(p.getParent());
-                    Files.writeString(p, content != null ? content : "");
+                    com.pmcl.core.util.FileUtils.atomicWriteString(p, content != null ? content : "");
                 } catch (IOException e) {
                     throw new RuntimeException("writeText failed: " + e.getMessage(), e);
                 }
@@ -1856,8 +1855,7 @@ final class PluginApiFacades {
             public void writeBytes(Path path, byte[] content) {
                 Path p = requireWritable(path);
                 try {
-                    if (p.getParent() != null) Files.createDirectories(p.getParent());
-                    Files.write(p, content != null ? content : new byte[0]);
+                    com.pmcl.core.util.FileUtils.atomicWriteBytes(p, content != null ? content : new byte[0]);
                 } catch (IOException e) {
                     throw new RuntimeException("writeBytes failed: " + e.getMessage(), e);
                 }

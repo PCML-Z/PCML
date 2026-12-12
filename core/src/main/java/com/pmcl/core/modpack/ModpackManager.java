@@ -952,8 +952,8 @@ public final class ModpackManager {
                 InstallProgress.Stage.DOWNLOAD_ASSET_INDEX, 0, 0,
                 "正在打包整合包..."));
 
-        Files.createDirectories(targetPath.getParent());
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(targetPath))) {
+        com.pmcl.core.util.FileUtils.replaceAtomically(targetPath, zipTmp -> {
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipTmp))) {
             // 写入 modrinth.index.json
             zos.putNextEntry(new ZipEntry("modrinth.index.json"));
             zos.write(index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -973,6 +973,7 @@ public final class ModpackManager {
             addOverrideDir(zos, gameDir, "shaderpacks");
             addOverrideFile(zos, gameDir, "options.txt");
         }
+        });
 
         if (progress != null) progress.accept(new InstallProgress(
                 InstallProgress.Stage.DONE, 0, 0,
@@ -1143,8 +1144,8 @@ public final class ModpackManager {
                 InstallProgress.Stage.DOWNLOAD_ASSET_INDEX, 0, 0,
                 "正在打包整合包..."));
 
-        Files.createDirectories(targetPath.getParent());
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(targetPath))) {
+        com.pmcl.core.util.FileUtils.replaceAtomically(targetPath, zipTmp -> {
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipTmp))) {
             // 写入 manifest.json
             zos.putNextEntry(new ZipEntry("manifest.json"));
             zos.write(manifest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1182,6 +1183,7 @@ public final class ModpackManager {
             addOverrideDir(zos, gameDir, "shaderpacks");
             addOverrideFile(zos, gameDir, "options.txt");
         }
+        });
 
         if (progress != null) progress.accept(new InstallProgress(
                 InstallProgress.Stage.DONE, 0, 0,
@@ -1387,8 +1389,11 @@ public final class ModpackManager {
                 InstallProgress.Stage.DOWNLOAD_ASSET_INDEX, 0, 0,
                 "正在打包 MultiMC 整合包..."));
 
-        Files.createDirectories(targetPath.getParent());
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(targetPath))) {
+        String mmcGame = gameVersion;
+        String mmcLoader = loader;
+        String mmcLoaderVersion = loaderVersion;
+        com.pmcl.core.util.FileUtils.replaceAtomically(targetPath, zipTmp -> {
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipTmp))) {
             // instance.cfg（INI 格式）
             StringBuilder cfg = new StringBuilder();
             cfg.append("InstanceType=OneSix\n");
@@ -1407,23 +1412,23 @@ public final class ModpackManager {
             // Minecraft 组件
             JsonObject mc = new JsonObject();
             mc.addProperty("uid", "net.minecraft");
-            mc.addProperty("version", gameVersion);
+            mc.addProperty("version", mmcGame);
             mc.addProperty("important", true);
             components.add(mc);
 
             // 加载器组件
-            if (!loader.isEmpty()) {
+            if (!mmcLoader.isEmpty()) {
                 JsonObject ld = new JsonObject();
-                String uid = switch (loader.toLowerCase()) {
+                String uid = switch (mmcLoader.toLowerCase()) {
                     case "fabric" -> "net.fabricmc.fabric-loader";
                     case "forge" -> "net.minecraftforge";
                     case "quilt" -> "org.quiltmc.quilt-loader";
                     case "neoforge" -> "net.neoforged";
-                    default -> loader;
+                    default -> mmcLoader;
                 };
                 ld.addProperty("uid", uid);
-                if (!loaderVersion.isEmpty()) {
-                    ld.addProperty("version", loaderVersion);
+                if (!mmcLoaderVersion.isEmpty()) {
+                    ld.addProperty("version", mmcLoaderVersion);
                 }
                 ld.addProperty("important", true);
                 components.add(ld);
@@ -1458,6 +1463,7 @@ public final class ModpackManager {
             addMmcOverrideDir(zos, gameDir, "shaderpacks");
             addMmcOverrideFile(zos, gameDir, "options.txt");
         }
+        });
 
         if (progress != null) progress.accept(new InstallProgress(
                 InstallProgress.Stage.DONE, 0, 0,
@@ -1531,8 +1537,8 @@ public final class ModpackManager {
                 InstallProgress.Stage.DOWNLOAD_ASSET_INDEX, 0, 0,
                 "正在打包服务器包..."));
 
-        Files.createDirectories(targetPath.getParent());
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(targetPath))) {
+        com.pmcl.core.util.FileUtils.replaceAtomically(targetPath, zipTmp -> {
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipTmp))) {
             // 打包 mods/
             addServerPackDir(zos, gameDir, "mods");
             addServerPackDir(zos, gameDir, "config");
@@ -1547,6 +1553,7 @@ public final class ModpackManager {
             // 打包 modpack.json（如果有，用于版本信息）
             addServerPackFile(zos, gameDir, "modpack.json");
         }
+        });
 
         if (progress != null) progress.accept(new InstallProgress(
                 InstallProgress.Stage.DONE, 0, 0,
@@ -1678,8 +1685,8 @@ public final class ModpackManager {
                 InstallProgress.Stage.DOWNLOAD_ASSET_INDEX, 0, 0,
                 "正在打包 LSL3 整合包..."));
 
-        Files.createDirectories(targetPath.getParent());
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(targetPath))) {
+        com.pmcl.core.util.FileUtils.replaceAtomically(targetPath, zipTmp -> {
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipTmp))) {
             // 写入 pmcl.json
             zos.putNextEntry(new ZipEntry("pmcl.json"));
             zos.write(pmclMeta.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1708,6 +1715,7 @@ public final class ModpackManager {
             addLsl3OverrideDir(zos, gameDir, "shaderpacks");
             addLsl3OverrideFile(zos, gameDir, "options.txt");
         }
+        });
 
         if (progress != null) progress.accept(new InstallProgress(
                 InstallProgress.Stage.DONE, 0, 0,

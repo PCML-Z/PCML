@@ -4319,7 +4319,7 @@ class LauncherViewModel {
                 append("=").append("=".repeat(60)).append("\n\n")
                 append(logs.map { it.text }.joinToString("\n"))
             }
-            java.nio.file.Files.write(path, content.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+            com.pmcl.core.util.FileUtils.atomicWriteString(path, content)
             _status.value = I18n.t("status.logs_exported", targetPath)
             true
         } catch (e: Throwable) {

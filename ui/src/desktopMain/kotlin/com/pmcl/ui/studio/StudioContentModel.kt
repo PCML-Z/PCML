@@ -533,16 +533,5 @@ internal fun setActiveShader(gameDir: Path, name: String?) {
 }
 
 internal fun writeAtomically(file: Path, text: String) {
-    val dir = file.parent ?: throw IllegalStateException("no parent")
-    val tmp = dir.resolve(file.fileName.toString() + ".pmcl-studio.tmp")
-    try {
-        Files.write(tmp, text.toByteArray(StandardCharsets.UTF_8))
-        try {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
-        }
-    } finally {
-        Files.deleteIfExists(tmp)
-    }
+    com.pmcl.core.util.FileUtils.atomicWriteString(file, text)
 }

@@ -827,17 +827,11 @@ public final class DownloadManager {
             throw new IOException("拒绝无哈希校验的下载: " + url);
         }
         Files.createDirectories(target.getParent());
-        Path verifiedTmp = target.resolveSibling(target.getFileName() + ".verified-tmp");
-        Files.deleteIfExists(verifiedTmp);
+        Path verifiedTmp = com.pmcl.core.util.FileUtils.tempSibling(target);
         try {
             downloadTo(url, verifiedTmp, onProgress);
             verifyHashesOrWarn(verifiedTmp, sha1, sha512);
-            try {
-                Files.move(verifiedTmp, target,
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(verifiedTmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.pmcl.core.util.FileUtils.atomicMove(verifiedTmp, target);
         } catch (IOException e) {
             try { Files.deleteIfExists(verifiedTmp); } catch (IOException ignored) {}
             throw e;

@@ -52,11 +52,11 @@ public final class InstanceExporter {
             throw new IOException("实例目录不存在");
         }
 
-        Files.createDirectories(outputPath.getParent());
-        int modCount = 0;
+        int[] exported = new int[1];
 
+        com.pmcl.core.util.FileUtils.replaceAtomically(outputPath, zipTmp -> {
         try (ZipOutputStream zos = new ZipOutputStream(
-                Files.newOutputStream(outputPath), StandardCharsets.UTF_8)) {
+                Files.newOutputStream(zipTmp), StandardCharsets.UTF_8)) {
 
             // 1. 写入精简版 instance.json
             JsonObject metaJson = new JsonObject();
@@ -74,7 +74,7 @@ public final class InstanceExporter {
             Path modsDir = instanceDir.resolve("mods");
             if (Files.isDirectory(modsDir)) {
                 List<ModMeta> mods = ModScanner.scanDirectory(modsDir);
-                modCount = mods.size();
+                exported[0] = mods.size();
                 JsonArray modsArray = new JsonArray();
                 for (ModMeta mod : mods) {
                     JsonObject modObj = new JsonObject();
@@ -111,8 +111,9 @@ public final class InstanceExporter {
                 }
             }
         }
+        });
 
-        return modCount;
+        return exported[0];
     }
 
     /** 写入 zip 条目 */

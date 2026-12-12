@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 /**
  * 把内嵌的输入法 Java Agent 解到 {@code boot/pmcl-ime-agent.jar}。
@@ -32,14 +31,7 @@ public final class ImeFixSupport {
                 return dest;
             }
         }
-        Files.createDirectories(dest.getParent());
-        Path tmp = dest.resolveSibling(dest.getFileName() + ".tmp");
-        Files.write(tmp, expected);
-        try {
-            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
-        }
+        com.pmcl.core.util.FileUtils.atomicWriteBytes(dest, expected);
         clearQuarantine(dest);
         System.err.println("[PMCL] 已准备输入法 agent → " + dest);
         return dest;

@@ -277,13 +277,14 @@ public final class NeighborJump {
         }
         index.add("dependencies", deps);
         index.add("files", files);
-        if (dest.getParent() != null) Files.createDirectories(dest.getParent());
-        try (OutputStream raw = Files.newOutputStream(dest);
-             ZipOutputStream zip = new ZipOutputStream(raw)) {
-            zip.putNextEntry(new ZipEntry("modrinth.index.json"));
-            zip.write(GSON.toJson(index).getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-        }
+        FileUtils.replaceAtomically(dest, tmp -> {
+            try (OutputStream raw = Files.newOutputStream(tmp);
+                 ZipOutputStream zip = new ZipOutputStream(raw)) {
+                zip.putNextEntry(new ZipEntry("modrinth.index.json"));
+                zip.write(GSON.toJson(index).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        });
         return dest;
     }
 

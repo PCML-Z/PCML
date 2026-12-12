@@ -408,7 +408,7 @@ public final class ConnectXManager {
         server.put("ListenAddress", serverAddr);
         root.put("Server", server);
         String json = gson.toJson(root);
-        Files.write(workDir.resolve("appsettings.json"), json.getBytes(StandardCharsets.UTF_8));
+        com.pmcl.core.util.FileUtils.atomicWriteBytes(workDir.resolve("appsettings.json"), json.getBytes(StandardCharsets.UTF_8));
     }
 
     /** 解析输出行，提取连接状态、虚拟 IP、房间信息 */
