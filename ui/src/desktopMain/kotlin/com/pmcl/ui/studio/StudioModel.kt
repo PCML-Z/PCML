@@ -227,7 +227,7 @@ private val binaryExtensions = setOf(
 )
 
 private val refusedNames = setOf(
-    "accounts.json", "identity.json", "friends.json", "cursor-agent.json", "preferences.json",
+    "accounts.json", "identity.json", "friends.json", "preferences.json",
     "launcher_accounts.json", "launcher_profiles.json"
 )
 

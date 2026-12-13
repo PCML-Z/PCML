@@ -74,6 +74,7 @@ public final class AgentRoutes {
         page("accounts", "yggdrasil", "账号 · 外置登录", "外置登录", "yggdrasil", "验证服务器");
 
         page("settings", "launcher", "设置", "settings", "设置", "启动器设置", "偏好设置");
+        page("settings", "pairing", "设置 · 设备配对", "配对", "设备配对", "伴随");
         page("settings", "theme", "设置 · 主题", "theme", "主题", "外观", "深色", "浅色");
         page("settings", "java", "设置 · Java", "java", "java路径", "运行环境", "jre", "jdk");
         page("settings", "game", "设置 · 游戏", "游戏设置", "游戏行为", "窗口大小");
@@ -83,14 +84,11 @@ public final class AgentRoutes {
         page("settings", "updates", "设置 · 更新", "检查更新", "更新");
         page("settings", "about", "设置 · 关于", "关于", "关于启动器");
         page("settings", "compile", "设置 · 编译", "编译");
-        page("settings", "device", "设置 · 设备", "设备");
         page("settings", "system", "设置 · 系统", "系统设置");
         page("settings", "feedback", "设置 · 反馈", "反馈");
         page("settings", "licenses", "设置 · 许可", "许可", "开源许可", "许可证");
         page("settings", "extensions", "设置 · 扩展", "扩展");
         page("settings", "mio", "设置 · Mio", "mio");
-        page("settings", "cursor", "设置 · Cursor", "cursor");
-        page("settings", "git-tree", "设置 · Git", "git", "gittree");
 
         page("plugins", "installed", "插件", "plugins", "插件", "已安装插件");
         page("plugins", "actions", "插件 · 动作", "插件动作");

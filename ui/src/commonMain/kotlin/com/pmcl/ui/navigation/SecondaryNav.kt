@@ -27,6 +27,7 @@ object SecondaryNavRegistry {
         sections = listOf(
             SecondarySection("launcher", "settings.section.launcher") { PmclIcons.Settings },
             SecondarySection("accounts", "settings.section.accounts") { PmclIcons.Accounts },
+            SecondarySection("pairing", "settings.section.pairing") { PmclIcons.Qr },
             SecondarySection("theme", "settings.section.theme") { PmclIcons.Palette },
             SecondarySection("cards", "settings.section.cards") { PmclIcons.Image },
             SecondarySection("java", "settings.section.java") { PmclIcons.Terminal },
@@ -35,10 +36,7 @@ object SecondaryNavRegistry {
             SecondarySection("compile", "settings.section.compile") { PmclIcons.Wrench },
             SecondarySection("mio", "settings.section.mio") { PmclIcons.Speed },
             SecondarySection("network", "settings.section.network") { PmclIcons.Multiplayer },
-            SecondarySection("cursor", "settings.section.cursor") { PmclIcons.Key },
             SecondarySection("updates", "settings.section.updates") { PmclIcons.Update },
-            SecondarySection("git-tree", "settings.section.git_tree") { PmclIcons.Nbt },
-            SecondarySection("device", "settings.section.device") { PmclIcons.Shield },
             SecondarySection("system", "settings.section.system") { PmclIcons.News },
             SecondarySection("about", "settings.section.about") { PmclIcons.Article },
             SecondarySection("feedback", "settings.section.feedback") { PmclIcons.Qr },

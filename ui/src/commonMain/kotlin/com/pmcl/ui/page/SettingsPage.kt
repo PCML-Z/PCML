@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,7 +76,6 @@ import com.pmcl.ui.theme.glassSurfaceVariantColor
 import com.pmcl.ui.util.decodeSampledBitmap
 import com.pmcl.ui.viewmodel.LauncherViewModel
 import com.pmcl.ui.viewmodel.refreshReleaseAnnouncements
-import com.pmcl.ui.viewmodel.refreshRepoGitTree
 import com.pmcl.ui.viewmodel.switchAccount
 import com.pmcl.ui.viewmodel.removeAccount
 import com.pmcl.ui.viewmodel.loginOffline
@@ -126,6 +124,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
     val sectionTitleKey = when (sectionId) {
         "accounts" -> "settings.section.accounts"
+        "pairing" -> "settings.section.pairing"
         "theme" -> "settings.section.theme"
         "cards" -> "settings.section.cards"
         "java" -> "settings.section.java"
@@ -134,10 +133,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         "compile" -> "settings.section.compile"
         "mio" -> "settings.section.mio"
         "network" -> "settings.section.network"
-        "cursor" -> "settings.section.cursor"
         "updates" -> "settings.section.updates"
-        "git-tree" -> "settings.section.git_tree"
-        "device" -> "settings.section.device"
         "system" -> "settings.section.system"
         "about" -> "settings.section.about"
         "feedback" -> "settings.section.feedback"
@@ -154,9 +150,6 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         }
         if (sectionId == "about") {
             vm.refreshReleaseAnnouncements()
-        }
-        if (sectionId == "git-tree") {
-            vm.refreshRepoGitTree()
         }
     }
 
@@ -186,6 +179,21 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
             )
             Spacer(Modifier.height(12.dp))
             CardBackgroundPage(Modifier.fillMaxWidth().weight(1f))
+        }
+        return
+    }
+
+    if (sectionId == "pairing") {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(if (com.pmcl.ui.animation.LocalPortrait.current) 0.dp else 16.dp)
+        ) {
+            TypewriterTitle(I18n.t("settings.section.pairing"))
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                CompanionPairSettings(vm)
+            }
         }
         return
     }
@@ -1241,10 +1249,6 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         NetworkConfigCard(vm, pref)
         }
 
-        if (sectionId == "cursor") {
-            CursorAgentSettings()
-        }
-
         if (sectionId == "system") {
         // 系统信息
         Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
@@ -1274,15 +1278,6 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         if (sectionId == "updates") {
         // GitHub Release 同步更新
         GithubSyncCard(vm, pref)
-        }
-
-        if (sectionId == "git-tree") {
-            GitTreeSettingsPage(vm)
-        }
-
-        if (sectionId == "device") {
-        // 设备绑定保护
-        DeviceBindingCard(vm, pref)
         }
 
         if (sectionId == "accounts") {
@@ -2084,12 +2079,6 @@ private fun openSourceDeps() = listOf(
         copyright = "Copyright © JetBrains s.r.o. and contributors.",
         license = "Licensed under the Apache License 2.0.",
         url = "https://github.com/Kotlin/kotlinx.coroutines"
-    ),
-    TechDependency(
-        name = "Kotlin Compiler 2.0.21",
-        copyright = "Copyright © JetBrains s.r.o. and contributors.",
-        license = "Licensed under the Apache License 2.0.",
-        url = "https://kotlinlang.org/"
     ),
     TechDependency(
         name = "Ktor 3.0.3",
@@ -5391,368 +5380,3 @@ private fun MetalRenderCard(vm: LauncherViewModel, pref: com.pmcl.core.preferenc
     }
 }
 
-// ===== 设备绑定保护卡片 =====
-@Composable
-private fun DeviceBindingCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.Preferences) {
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-
-    // 配置状态：未配置 / 已开启 / 已关闭（配置过但 enabled=false）
-    var configured by remember { mutableStateOf(pref.isDeviceProtectionConfigured()) }
-    var protectionEnabled by remember { mutableStateOf(pref.isDeviceProtectionEnabled()) }
-
-    // 对话框状态
-    var showNoticeDialog by remember { mutableStateOf(false) }
-    var showEnableDialog by remember { mutableStateOf(false) }
-    var showDisableDialog by remember { mutableStateOf(false) }
-    var showExportDialog by remember { mutableStateOf(false) }
-    var exportedKeyForDisplay by remember { mutableStateOf("") }
-    var showExportedDialog by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var statusMsg by remember { mutableStateOf("") }
-
-    Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Shield, null, Modifier.size(20.dp),
-                     tint = if (protectionEnabled) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline)
-                Spacer(Modifier.width(8.dp))
-                Text("设备绑定保护", style = MaterialTheme.typography.titleSmall,
-                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                // 状态标签
-                val statusText = when {
-                    !configured -> "未配置"
-                    protectionEnabled -> "已开启"
-                    else -> "已关闭"
-                }
-                val statusColor = when {
-                    !configured -> MaterialTheme.colorScheme.outline
-                    protectionEnabled -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.outline
-                }
-                Box(
-                    Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        .background(statusColor.copy(alpha = 0.12f),
-                            androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                ) {
-                    Text(statusText, color = statusColor,
-                         style = MaterialTheme.typography.labelSmall,
-                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Text("使用唯一设备加密码将启动器和游戏绑定到当前设备。开启后，启动器和游戏文件复制到其他设备将无法启动。",
-                 style = MaterialTheme.typography.labelSmall,
-                 color = MaterialTheme.colorScheme.outline)
-
-            Spacer(Modifier.height(8.dp))
-            // 操作按钮区
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    !configured -> {
-                        Button(onClick = { showEnableDialog = true }, enabled = !busy) {
-                            Text("开启保护")
-                        }
-                    }
-                    protectionEnabled -> {
-                        OutlinedButton(onClick = { showDisableDialog = true }, enabled = !busy) {
-                            Text("关闭保护")
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(onClick = { showExportDialog = true }, enabled = !busy) {
-                            Text("导出私钥")
-                        }
-                    }
-                    else -> {
-                        // 已配置但关闭：可重新开启（需要私钥）
-                        OutlinedButton(onClick = { showDisableDialog = true }, enabled = !busy) {
-                            Text("重新开启保护")
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showNoticeDialog = true }) {
-                    Text("注意事项", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-
-            if (statusMsg.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(statusMsg,
-                     style = MaterialTheme.typography.labelSmall,
-                     color = if (statusMsg.startsWith("失败") || statusMsg.startsWith("错误"))
-                                MaterialTheme.colorScheme.error
-                             else MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-
-    // ===== 注意事项弹窗 =====
-    if (showNoticeDialog) {
-        AlertDialog(
-            onDismissRequest = { showNoticeDialog = false },
-            title = { Text("设备绑定保护 - 注意事项") },
-            text = {
-                Column {
-                    val notices = listOf(
-                        "1. 开启保护后，启动器将生成唯一设备加密码（11498 位）和 RSA-2048 密钥对，将启动器和游戏绑定到当前设备。",
-                        "2. 绑定后，启动器和游戏文件被复制到其他设备时将无法启动，防止未授权使用。",
-                        "3. 私钥是关闭或迁移保护的唯一凭证，开启时务必设置强密码并妥善保存导出的私钥文件。",
-                        "4. 私钥丢失后将无法关闭保护，也无法在其他设备恢复，请务必备份。",
-                        "5. 设备加密码基于硬件指纹（CPU、主板、网卡等）实时派生，不存盘，无法从文件中提取。",
-                        "6. 本地私钥副本使用设备码加密，复制到其他设备后因设备码不同无法解密。",
-                        "7. 更换硬件（如主板、网卡）可能导致设备码变化，此时需用私钥重新绑定到新设备。",
-                        "8. 关闭保护需导入私钥并验证密码，确保仅授权用户可解除绑定。"
-                    )
-                    notices.forEach { notice ->
-                        Text(notice, style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(6.dp))
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showNoticeDialog = false }) { Text("我已了解") }
-            }
-        )
-    }
-
-    // ===== 开启保护对话框（设置导出密码） =====
-    if (showEnableDialog) {
-        var pwd by remember { mutableStateOf("") }
-        var pwdConfirm by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { if (!busy) showEnableDialog = false },
-            title = { Text("开启设备绑定保护") },
-            text = {
-                Column {
-                    Text("将生成 RSA-2048 密钥对并签发设备绑定许可证。请设置私钥导出密码（用于加密私钥备份文件，丢失后无法关闭保护）。",
-                         style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = pwd, onValueChange = { pwd = it },
-                        label = { Text("导出密码") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = pwdConfirm, onValueChange = { pwdConfirm = it },
-                        label = { Text("确认密码") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                    if (pwd.isNotEmpty() && pwd != pwdConfirm) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("两次输入不一致", color = MaterialTheme.colorScheme.error,
-                             style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !busy && pwd.length >= 6 && pwd == pwdConfirm,
-                    onClick = {
-                        busy = true
-                        statusMsg = "正在生成密钥…"
-                        scope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    val result = com.pmcl.core.auth.DeviceBinder.enableProtection(pwd.toCharArray())
-                                    pref.setDeviceProtectionPublicKey(result.publicKeyB64)
-                                    pref.setDeviceProtectionLicense(result.license)
-                                    pref.setDeviceProtectionLocalKey(result.localKeyEnc)
-                                    pref.setDeviceProtectionDeviceHash(result.deviceCodeHash)
-                                    pref.setDeviceProtectionEnforced(true)
-                                    exportedKeyForDisplay = result.exportedKey
-                                    configured = true
-                                    protectionEnabled = true
-                                    showEnableDialog = false
-                                    showExportedDialog = true
-                                    statusMsg = "保护已开启"
-                                } catch (t: Throwable) {
-                                    statusMsg = "失败: ${t.message}"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        }
-                    }
-                ) { Text("开启") }
-            },
-            dismissButton = {
-                TextButton(onClick = { if (!busy) showEnableDialog = false }) { Text("取消") }
-            }
-        )
-    }
-
-    // ===== 关闭/重新开启保护对话框（导入私钥 + 密码） =====
-    if (showDisableDialog) {
-        var importedKey by remember { mutableStateOf("") }
-        var keyPwd by remember { mutableStateOf("") }
-        val dialogTitle = if (protectionEnabled) "关闭设备绑定保护" else "重新开启设备绑定保护"
-        val dialogDesc = if (protectionEnabled)
-            "关闭后启动器和游戏可在任意设备启动。请输入导出时保存的私钥和密码。"
-        else
-            "重新开启保护需要导入私钥并绑定到当前设备。请输入导出时保存的私钥和密码。"
-        AlertDialog(
-            onDismissRequest = { if (!busy) showDisableDialog = false },
-            title = { Text(dialogTitle) },
-            text = {
-                Column {
-                    Text(dialogDesc, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = importedKey, onValueChange = { importedKey = it },
-                        label = { Text("私钥（pmcl-key:v1:…）") },
-                        singleLine = false,
-                        minLines = 3,
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = keyPwd, onValueChange = { keyPwd = it },
-                        label = { Text("私钥密码") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !busy && importedKey.isNotBlank() && keyPwd.isNotBlank(),
-                    onClick = {
-                        busy = true
-                        statusMsg = "正在校验…"
-                        scope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    if (protectionEnabled) {
-                                        // 关闭保护
-                                        val newLicense = com.pmcl.core.auth.DeviceBinder.disableProtection(
-                                            importedKey.trim(), keyPwd.toCharArray(),
-                                            pref.getDeviceProtectionPublicKey())
-                                        if (newLicense == null) {
-                                            statusMsg = "失败：私钥不匹配或密码错误"
-                                        } else {
-                                            pref.setDeviceProtectionLicense(newLicense)
-                                            pref.setDeviceProtectionEnforced(false)
-                                            protectionEnabled = false
-                                            showDisableDialog = false
-                                            statusMsg = "保护已关闭"
-                                        }
-                                    } else {
-                                        // 重新开启保护
-                                        val result = com.pmcl.core.auth.DeviceBinder.reenableProtection(
-                                            importedKey.trim(), keyPwd.toCharArray(),
-                                            pref.getDeviceProtectionPublicKey())
-                                        if (result == null) {
-                                            statusMsg = "失败：私钥不匹配或密码错误"
-                                        } else {
-                                            pref.setDeviceProtectionLicense(result.license)
-                                            pref.setDeviceProtectionLocalKey(result.localKeyEnc)
-                                            pref.setDeviceProtectionDeviceHash(result.deviceCodeHash)
-                                            pref.setDeviceProtectionEnforced(true)
-                                            protectionEnabled = true
-                                            showDisableDialog = false
-                                            statusMsg = "保护已重新开启，已绑定到当前设备"
-                                        }
-                                    }
-                                } catch (t: Throwable) {
-                                    statusMsg = "失败: ${t.message}"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        }
-                    }
-                ) { Text(if (protectionEnabled) "关闭" else "重新开启") }
-            },
-            dismissButton = {
-                TextButton(onClick = { if (!busy) showDisableDialog = false }) { Text("取消") }
-            }
-        )
-    }
-
-    // ===== 导出私钥对话框（输入密码后导出） =====
-    if (showExportDialog) {
-        var exportPwd by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { if (!busy) showExportDialog = false },
-            title = { Text("导出私钥") },
-            text = {
-                Column {
-                    Text("使用设备码解密本地私钥副本，再用密码重新加密导出。导出后的私钥可在其他设备用于关闭或迁移保护。",
-                         style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = exportPwd, onValueChange = { exportPwd = it },
-                        label = { Text("导出密码（≥6 位）") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !busy && exportPwd.length >= 6,
-                    onClick = {
-                        busy = true
-                        statusMsg = "正在导出…"
-                        scope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    val localKey = pref.getDeviceProtectionLocalKey()
-                                    val code = com.pmcl.core.auth.DeviceBinder.getDeviceCode()
-                                    val priv = com.pmcl.core.auth.DeviceBinder
-                                        .decryptPrivateKeyWithDeviceCode(localKey, code)
-                                    exportedKeyForDisplay = com.pmcl.core.auth.DeviceBinder
-                                        .encryptPrivateKey(priv, exportPwd.toCharArray())
-                                    showExportDialog = false
-                                    showExportedDialog = true
-                                    statusMsg = "私钥已导出"
-                                } catch (t: Throwable) {
-                                    statusMsg = "导出失败（设备不匹配或文件损坏）: ${t.message}"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        }
-                    }
-                ) { Text("导出") }
-            },
-            dismissButton = {
-                TextButton(onClick = { if (!busy) showExportDialog = false }) { Text("取消") }
-            }
-        )
-    }
-
-    // ===== 显示导出的私钥（首次开启/手动导出后） =====
-    if (showExportedDialog) {
-        AlertDialog(
-            onDismissRequest = { showExportedDialog = false; exportedKeyForDisplay = "" },
-            title = { Text("私钥已生成") },
-            text = {
-                Column {
-                    Text("请立即复制并妥善保管此私钥。丢失后无法关闭保护，无法在其他设备恢复。",
-                         style = MaterialTheme.typography.bodySmall,
-                         color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(8.dp))
-                    Text(exportedKeyForDisplay.take(200) +
-                         if (exportedKeyForDisplay.length > 200) "…(已截断)" else "",
-                         style = MaterialTheme.typography.bodySmall,
-                         fontFamily = FontFamily.Monospace,
-                         maxLines = 6,
-                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            },
-            confirmButton = {
-                Row {
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(exportedKeyForDisplay))
-                        statusMsg = "私钥已复制到剪贴板"
-                        showExportedDialog = false
-                        exportedKeyForDisplay = ""
-                    }) { Text("复制全部") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
-                        showExportedDialog = false
-                        exportedKeyForDisplay = ""
-                    }) { Text("已保存") }
-                }
-            }
-        )
-    }
-}

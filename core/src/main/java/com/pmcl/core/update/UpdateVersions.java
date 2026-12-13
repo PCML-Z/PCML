@@ -17,9 +17,12 @@ public final class UpdateVersions {
     public static boolean isNewer(String remote, String current) {
         if (remote == null || current == null) return false;
         if (remote.isBlank() || current.isBlank()) return false;
-        if (remote.equals(current)) return false;
-        String[] r = remote.split("\\.");
-        String[] c = current.split("\\.");
+        String remoteCmp = comparable(remote);
+        String currentCmp = comparable(current);
+        if (remoteCmp.isBlank() || currentCmp.isBlank()) return false;
+        if (remoteCmp.equals(currentCmp)) return false;
+        String[] r = remoteCmp.split("\\.");
+        String[] c = currentCmp.split("\\.");
         int len = Math.max(r.length, c.length);
         for (int i = 0; i < len; i++) {
             String rs = i < r.length ? r[i] : "0";
@@ -31,6 +34,13 @@ public final class UpdateVersions {
             if (suffixCmp != 0) return suffixCmp > 0;
         }
         return false;
+    }
+
+    /** 加号后面是发行标题，比较时丢掉，只留前面的数字版本。 */
+    private static String comparable(String version) {
+        int plus = version.indexOf('+');
+        String head = plus >= 0 ? version.substring(0, plus) : version;
+        return head.trim();
     }
 
     /** Leading digits of a segment; non-numeric-only segments become 0. */

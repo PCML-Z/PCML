@@ -1976,17 +1976,6 @@ class LauncherViewModel {
     @PublishedApi internal val _announcementWindowVisible = MutableStateFlow(false)
     val announcementWindowVisible: StateFlow<Boolean> = _announcementWindowVisible.asStateFlow()
 
-    @PublishedApi internal val _repoGitTree = MutableStateFlow<com.pmcl.core.update.RepoCommitGraph.Graph?>(null)
-    val repoGitTree: StateFlow<com.pmcl.core.update.RepoCommitGraph.Graph?> = _repoGitTree.asStateFlow()
-
-    @PublishedApi internal val _repoGitTreeLoading = MutableStateFlow(false)
-    val repoGitTreeLoading: StateFlow<Boolean> = _repoGitTreeLoading.asStateFlow()
-
-    @PublishedApi internal val _repoGitTreeError = MutableStateFlow("")
-    val repoGitTreeError: StateFlow<String> = _repoGitTreeError.asStateFlow()
-
-    @PublishedApi internal var repoGitTreeFetchedAt = 0L
-
     // ===== 新闻 =====
     // M29：方法见 LauncherViewModelNews.kt
     @PublishedApi internal val _newsItems = MutableStateFlow<List<com.pmcl.core.news.NewsItem>>(emptyList())

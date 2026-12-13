@@ -15,7 +15,6 @@ import java.util.function.Consumer
  * - 引入 [GameLauncher] 接口，实际启动方式由 UI 层注入
  *   （如 PojavLauncher Intent / 内嵌 JNI 桥接）
  * - 移除插件 beforeLaunch / applyLaunchContributions（Android MVP 暂不支持插件）
- * - 移除设备绑定保护 DeviceBinder（桌面专属，Android MVP 暂不迁移）
  * - 保留启动前门禁校验、异步启动 + 日志回调、活跃进程追踪
  */
 class LaunchManager(

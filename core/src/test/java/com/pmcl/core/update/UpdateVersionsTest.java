@@ -51,6 +51,17 @@ class UpdateVersionsTest {
     }
 
     @Test
+    void plusTitleDoesNotChangeTheNumericVersion() {
+        String named = "3.0+Proxima Centauri: Praevisio Probationis(EB-1213:AC1216)";
+        assertTrue(UpdateVersions.isNewer(named, "2.15.55"));
+        assertTrue(UpdateVersions.isNewer(named, "2.15.555"));
+        assertFalse(UpdateVersions.isNewer("2.15.555", named));
+        assertFalse(UpdateVersions.isNewer("3.0", named));
+        assertFalse(UpdateVersions.isNewer(named, "3.0"));
+        assertTrue(UpdateVersions.isNewer("3.0.1", named));
+    }
+
+    @Test
     void blankInstalledVersionIsNotUpdated() {
         assertFalse(UpdateVersions.isNewer("2.10.4", ""));
         assertFalse(UpdateVersions.isNewer("2.10.4", "   "));

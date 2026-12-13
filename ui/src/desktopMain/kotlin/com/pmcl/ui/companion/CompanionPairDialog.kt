@@ -4,33 +4,26 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -38,21 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.WindowScope
-import androidx.compose.ui.window.rememberWindowState
-import com.pmcl.ui.viewmodel.LauncherViewModel
-import com.pmcl.ui.theme.WindowBackdrop
-import com.pmcl.ui.theme.ThemeState
-import com.pmcl.ui.theme.MaterialField
 import com.pmcl.ui.theme.LocalThemeState
-import com.pmcl.ui.theme.LauncherTheme
-import java.awt.MouseInfo
-import java.awt.Point
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
-import java.awt.geom.RoundRectangle2D
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.text.SimpleDateFormat
@@ -62,8 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 配对窗口现在自带 [LauncherTheme] + [LocalThemeState]，与主窗口共用同一套配色与背景，
- * 因此可以正常使用主题相关的颜色工具。
+ * 设置页里的设备配对内容，跟当前窗口共用主题。
  */
 @Composable
 private fun companionSurfaceVariant(glassOn: Boolean, glassAlpha: Float = 0.4f): Color {
@@ -77,30 +55,12 @@ private fun companionSurfaceVariant(glassOn: Boolean, glassAlpha: Float = 0.4f):
  * 支持 iOS（PCML Swift）和 Android（PMCL Android）客户端。
  */
 @Composable
-fun CompanionPairDialog(
-    vm: LauncherViewModel,
+fun CompanionPairPane(
     pairing: PairingManager,
     hostServer: PmclHostServer,
-    themeState: ThemeState,
-    onDismiss: () -> Unit
+    modifier: Modifier = Modifier,
 ) {
-    // 主题与背景全部取自全局 ThemeState / ViewModel，保证与主窗口一致
-    val parallaxBg by vm.parallaxBackground.collectAsState()
-    val bgType by vm.launcherBgType.collectAsState()
-    val bgImage by vm.launcherBgImagePath.collectAsState()
-    val bgVideo by vm.launcherBgVideoPath.collectAsState()
-    val materialOn by vm.materialTheme.collectAsState()
-    val liveGlassOn by vm.liveWallpaperGlass.collectAsState()
-    val customBgOn = (bgType == "image" && bgImage.isNotBlank()) ||
-        (bgType == "video" && bgVideo.isNotBlank())
-    val backdropOn = parallaxBg || customBgOn
-    val glassOn = themeState.glassTheme
-    val useDark = themeState.useDark
-    val scheme = if (themeState.dynamicColor || themeState.customAccentColor != -1) {
-        themeState.dynamicColorScheme
-    } else {
-        null
-    }
+    val glassOn = LocalThemeState.current.glassTheme
     // 本地可观察状态
     var pairingCode by remember { mutableStateOf(pairing.getPairingCode()) }
     var devices by remember { mutableStateOf(pairing.getDevices()) }
@@ -138,113 +98,7 @@ fun CompanionPairDialog(
         }
     }
 
-    Window(
-        onCloseRequest = onDismiss,
-        icon = com.pmcl.ui.navigation.pmclWindowIcon(),
-        title = "设备配对",
-        undecorated = true,
-        transparent = true,
-        resizable = false,
-        state = rememberWindowState(
-            width = 900.dp,
-            height = 600.dp,
-            position = WindowPosition.Aligned(Alignment.Center)
-        )
-    ) {
-        // 无边框窗口：transparent=true 让边缘 alpha 混合抗锯齿，用 RoundRectangle2D 裁圆角
-        DisposableEffect(Unit) {
-            val applyShape = {
-                window.shape = RoundRectangle2D.Double(
-                    0.0, 0.0,
-                    window.width.toDouble(), window.height.toDouble(),
-                    14.0, 14.0
-                )
-            }
-            applyShape()
-            val listener = object : ComponentAdapter() {
-                override fun componentResized(e: ComponentEvent?) { applyShape() }
-                override fun componentMoved(e: ComponentEvent?) { applyShape() }
-            }
-            window.addComponentListener(listener)
-            onDispose { window.removeComponentListener(listener) }
-        }
-
-        // 与主窗口共用同一套主题与背景：先铺背景层，再盖透明 Surface 承载内容
-        LauncherTheme(
-            useDarkTheme = useDark,
-            dynamicColorScheme = scheme,
-            uiScale = themeState.uiScale,
-            launcherFont = themeState.launcherFont,
-            themePreset = themeState.themePreset,
-            colorMode = themeState.colorMode,
-            customThemePack = themeState.customThemePack
-        ) {
-            CompositionLocalProvider(LocalThemeState provides themeState) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))) {
-            WindowBackdrop(
-                themeState = themeState,
-                parallax = parallaxBg,
-                customType = bgType,
-                customImage = bgImage,
-                customVideo = bgVideo,
-                materialOn = materialOn,
-                liveGlassOn = liveGlassOn
-            )
-            if (materialOn) MaterialField(Modifier.fillMaxSize(), linesOnly = liveGlassOn)
-            // 上层透明 Surface：承载清晰内容
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (backdropOn || materialOn || liveGlassOn) Color.Transparent else MaterialTheme.colorScheme.surface,
-                tonalElevation = if (backdropOn || materialOn || liveGlassOn) 0.dp else 6.dp,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Column(Modifier.fillMaxSize()) {
-                    // 无边框标题栏：可拖动 + 关闭按钮（玻璃主题下也应用分层玻璃）
-                    Box(Modifier.fillMaxWidth().height(40.dp)) {
-                        if (glassOn) {
-                            Box(
-                                Modifier
-                                    .matchParentSize()
-                                    .blur(24.dp)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                            )
-                        }
-                        Surface(
-                            color = if (glassOn) Color.Transparent else MaterialTheme.colorScheme.surface,
-                            tonalElevation = if (glassOn) 0.dp else 2.dp,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                                    .then(windowDragModifier()),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Filled.PhoneIphone, null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "设备配对",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onDismiss,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(Icons.Filled.Close, "关闭", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-
+    Column(modifier.fillMaxSize()) {
                 Row(
                     Modifier.weight(1f).fillMaxWidth().padding(24.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp)
@@ -593,34 +447,12 @@ fun CompanionPairDialog(
                     }
 
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = onDismiss) { Text("关闭") }
-                    }
                 }
-                } // 内容 Row 闭合
-                } // Column(Surface 内) 闭合
-            } // Surface 闭合
-        } // Box 闭合
-            } // CompositionLocalProvider 闭合
-        } // LauncherTheme 闭合
-    } // Window lambda 闭合
+                }
+    }
 
-    // 重命名对话框（独立 Dialog，同样套全局主题）
     val renaming = renamingDevice
     if (renaming != null) {
-        LauncherTheme(
-            useDarkTheme = useDark,
-            dynamicColorScheme = scheme,
-            uiScale = themeState.uiScale,
-            launcherFont = themeState.launcherFont,
-            themePreset = themeState.themePreset,
-            colorMode = themeState.colorMode,
-            customThemePack = themeState.customThemePack
-        ) {
-            CompositionLocalProvider(LocalThemeState provides themeState) {
         AlertDialog(
             onDismissRequest = { renamingDevice = null },
             title = { Text("重命名设备") },
@@ -655,39 +487,6 @@ fun CompanionPairDialog(
                 TextButton(onClick = { renamingDevice = null }) { Text("取消") }
             }
         )
-            } // CompositionLocalProvider 闭合
-        } // LauncherTheme 闭合
-    }
-}
-
-/**
- * 窗口拖拽修饰符：按住左键拖拽移动无边框窗口。
- * 用屏幕绝对坐标计算位移，避免相对 dragAmount 累加漂移。
- */
-private fun WindowScope.windowDragModifier(): Modifier = Modifier.pointerInput(Unit) {
-    var initialMouse: Point? = null
-    var initialWindowLoc: Point? = null
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent()
-            val mouseLocation = MouseInfo.getPointerInfo()?.location
-            if (event.buttons.isPrimaryPressed) {
-                if (initialMouse == null && mouseLocation != null) {
-                    initialMouse = mouseLocation
-                    initialWindowLoc = Point(window.x, window.y)
-                }
-                val im = initialMouse
-                val iwl = initialWindowLoc
-                if (event.type == PointerEventType.Move && im != null && iwl != null && mouseLocation != null) {
-                    val dx = mouseLocation.x - im.x
-                    val dy = mouseLocation.y - im.y
-                    window.setLocation(iwl.x + dx, iwl.y + dy)
-                }
-            } else {
-                initialMouse = null
-                initialWindowLoc = null
-            }
-        }
     }
 }
 

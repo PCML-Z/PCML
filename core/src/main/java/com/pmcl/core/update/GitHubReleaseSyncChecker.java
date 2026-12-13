@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>之后每 30 分钟检查一次（遇到 API 速率限制时自动延长到 2 小时）</li>
  *   <li>使用 GitHub REST API: {@code https://api.github.com/repos/{owner}/{repo}/releases/latest}</li>
  *   <li>按当前操作系统/架构选择原生安装包，缺失时回退跨平台 fat JAR</li>
- *   <li>版本号取 tag_name（去掉 v 前缀），与当前版本比较</li>
+ *   <li>有热更新清单时用清单里的产品版本比较；没有清单时才用 tag_name（去掉 v 前缀）</li>
  * </ul>
  * <p>
  * GitHub API 速率限制：未认证 60 次/小时，30 分钟轮询 = 2 次/小时。
@@ -228,12 +228,8 @@ public final class GitHubReleaseSyncChecker implements AutoCloseable {
             }
             JsonObject release = JsonParser.parseString(resp.body()).getAsJsonObject();
             assetApiUrls = GitHubAssetUrls.index(release);
-            String remoteVersion = releaseVersion(release);
-            if (remoteVersion.isEmpty() || !isNewer(remoteVersion, clientVersion)) {
-                restoreNormalInterval();
-                notifyUpToDate();
-                return;
-            }
+            // 有热更新清单时以清单里的产品版本为准。Git 标签可以是另一套编号，
+            // 不能因为标签看起来更旧就跳过清单。
             HotUpdateManifest hot;
             try {
                 hot = readHotUpdate(release);
@@ -249,6 +245,12 @@ public final class GitHubReleaseSyncChecker implements AutoCloseable {
                 } else {
                     notifyHotUpdate(hot);
                 }
+                return;
+            }
+            String remoteVersion = releaseVersion(release);
+            if (remoteVersion.isEmpty() || !isNewer(remoteVersion, clientVersion)) {
+                restoreNormalInterval();
+                notifyUpToDate();
                 return;
             }
             SelfUpdater.UpdateInfo info = parseRelease(release);

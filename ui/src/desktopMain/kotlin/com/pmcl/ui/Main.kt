@@ -7,8 +7,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Minimize
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,8 +32,9 @@ import com.pmcl.ui.theme.LauncherTheme
 import com.pmcl.ui.theme.MaterialField
 import com.pmcl.ui.theme.LocalThemeState
 import com.pmcl.ui.theme.ThemeState
+import com.pmcl.ui.page.CompanionHost
+import com.pmcl.ui.page.LocalCompanionHost
 import com.pmcl.ui.theme.WindowBackdrop
-import com.pmcl.ui.widget.TaskCenterPanel
 import com.pmcl.ui.viewmodel.LauncherViewModel
 import com.pmcl.ui.viewmodel.closeAnnouncementWindow
 import com.pmcl.ui.viewmodel.playNextMusic
@@ -188,18 +187,6 @@ fun main() = application {
         onDispose { hostServer.stop() }
     }
 
-    val cursorAgent = remember { com.pmcl.ui.cursor.CursorAgentServer(vm, pmclDir) }
-    DisposableEffect(Unit) {
-        com.pmcl.ui.cursor.CursorAgentHosts.host = cursorAgent
-        cursorAgent.startIfEnabled()
-        onDispose {
-            if (com.pmcl.ui.cursor.CursorAgentHosts.host === cursorAgent) {
-                com.pmcl.ui.cursor.CursorAgentHosts.host = null
-            }
-            cursorAgent.stop()
-        }
-    }
-
     val windowTitle = remember { pmclWindowTitle() }
     val initialPortrait = vm.preferences.isPortraitModeEnabled() && vm.preferences.isPortraitLayout()
     val state = rememberWindowState(
@@ -232,11 +219,6 @@ fun main() = application {
             com.pmcl.ui.viewmodel.LauncherWindowAction.NONE -> {}
         }
     }
-
-    // iOS 伴随 App 配对对话框开关
-    val showCompanionDialog = remember { mutableStateOf(false) }
-    // 任务中心开关
-    var showTaskCenter by remember { mutableStateOf(false) }
 
     // 视差背景主题开关（响应式，可在设置中实时切换）
     val parallaxBg by vm.parallaxBackground.collectAsState()
@@ -429,7 +411,7 @@ fun main() = application {
                     val updateShape = {
                         val maximized = window.extendedState == Frame.MAXIMIZED_BOTH
                         isMaximized = maximized
-                        // 仅最大化时使用直角；任务中心是窗口内面板，不应改变窗口设计语言
+                        // 仅最大化时使用直角
                         val tall = portraitEnabledState.value &&
                             windowIsPortrait(window.width, window.height, portraitState.value)
                         window.shape = if (maximized) null
@@ -498,7 +480,7 @@ fun main() = application {
                 }
                 Surface(
                     modifier = Modifier.fillMaxSize().then(
-                        // 仅最大化时不裁剪；任务中心展开期间继续保持窗口圆角
+                        // 仅最大化时不裁剪，其余状态保持窗口圆角
                         if (isMaximized) Modifier
                         else Modifier.clip(RoundedCornerShape(corner))
                     ),
@@ -509,11 +491,13 @@ fun main() = application {
                     if (materialOn) {
                         MaterialField(Modifier.fillMaxSize(), linesOnly = liveGlassOn)
                     }
+                    CompositionLocalProvider(
+                        LocalCompanionHost provides CompanionHost(pairingManager, hostServer)
+                    ) {
                     App(
                         vm,
                         sharedThemeState,
                         searchFocusRequester,
-                        onOpenTaskCenter = { showTaskCenter = true },
                         header = { framePortrait ->
                             if (framePortrait) {
                                 PortraitWindowChrome(isDragging, ::exitApplication)
@@ -524,14 +508,13 @@ fun main() = application {
                                     isDragging = isDragging,
                                     vm = vm,
                                     searchFocusRequester = searchFocusRequester,
-                                    onOpenCompanion = { showCompanionDialog.value = true },
-                                    onOpenTaskCenter = { showTaskCenter = true },
                                     glassOn = glassOn && !materialOn && !liveGlassOn,
                                     materialOn = materialOn || liveGlassOn
                                 )
                             }
                         }
                     )
+                    }
                     }
                 }
             } else {
@@ -540,18 +523,18 @@ fun main() = application {
                 if (materialOn) {
                     MaterialField(Modifier.fillMaxSize(), linesOnly = liveGlassOn)
                 }
+                CompositionLocalProvider(
+                    LocalCompanionHost provides CompanionHost(pairingManager, hostServer)
+                ) {
                 App(
                     vm,
                     sharedThemeState,
                     searchFocusRequester,
-                    onOpenTaskCenter = { showTaskCenter = true },
                     header = { framePortrait ->
                         if (!framePortrait) {
                             SlimSearchBar(
                                 vm = vm,
                                 searchFocusRequester = searchFocusRequester,
-                                onOpenCompanion = { showCompanionDialog.value = true },
-                                onOpenTaskCenter = { showTaskCenter = true },
                                 glassOn = glassOn && !materialOn && !liveGlassOn,
                                 materialOn = materialOn || liveGlassOn
                             )
@@ -559,28 +542,8 @@ fun main() = application {
                     }
                 )
                 }
-            }
-            // iOS 伴随 App 配对对话框（保持与主窗口主题一致）
-            if (showCompanionDialog.value) {
-                com.pmcl.ui.companion.CompanionPairDialog(
-                    vm = vm,
-                    pairing = pairingManager,
-                    hostServer = hostServer,
-                    themeState = sharedThemeState,
-                    onDismiss = { showCompanionDialog.value = false }
-                )
-            }
-            // 任务中心：右侧滑入面板（内嵌，非独立窗口）
-            TaskCenterPanel(
-                visible = showTaskCenter,
-                vm = vm,
-                onDismiss = { showTaskCenter = false },
-                modifier = if (borderless && !isMaximized) {
-                    Modifier.clip(RoundedCornerShape(corner))
-                } else {
-                    Modifier
                 }
-            )
+            }
             // Mod 拖放安装对话框：拖入 .jar 文件后展示
             val dropState by vm.dropInstallState.collectAsState()
             if (dropState != null) {
@@ -610,7 +573,7 @@ fun main() = application {
         MusicOverlayWindow(vm, sharedThemeState, onClose = { vm.setMusicOverlayVisible(false) })
     }
 
-    // 公告窗口（任务中心「公告栏」点开；单实例，重复点击不再叠窗）
+    // 政策公告窗口（单实例）
     val showAnnouncementWindow by vm.announcementWindowVisible.collectAsState()
     if (showAnnouncementWindow) {
         com.pmcl.ui.page.AnnouncementWindow(
@@ -753,8 +716,6 @@ private fun FrameWindowScope.BorderlessTitleBar(
     isDragging: MutableState<Boolean>,
     vm: LauncherViewModel,
     searchFocusRequester: FocusRequester,
-    onOpenCompanion: () -> Unit,
-    onOpenTaskCenter: () -> Unit = {},
     glassOn: Boolean = false,
     materialOn: Boolean = false
 ) {
@@ -799,14 +760,6 @@ private fun FrameWindowScope.BorderlessTitleBar(
                 compact = true
             )
             Spacer(Modifier.weight(1f).fillMaxHeight().then(windowDragModifier(isDragging)))
-            // iOS 伴随 App 配对按钮
-            IconButton(onClick = onOpenCompanion, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.PhoneIphone, "iOS 伴随 App 配对", modifier = Modifier.size(16.dp))
-            }
-            // 任务中心按钮
-            IconButton(onClick = onOpenTaskCenter, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.Notifications, "任务中心", modifier = Modifier.size(16.dp))
-            }
             // 最小化
             IconButton(
                 onClick = { window.extendedState = Frame.ICONIFIED },
@@ -847,8 +800,6 @@ private fun FrameWindowScope.BorderlessTitleBar(
 private fun SlimSearchBar(
     vm: LauncherViewModel,
     searchFocusRequester: FocusRequester,
-    onOpenCompanion: () -> Unit,
-    onOpenTaskCenter: () -> Unit = {},
     glassOn: Boolean = false,
     materialOn: Boolean = false
 ) {
@@ -878,12 +829,6 @@ private fun SlimSearchBar(
                     compact = true
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onOpenCompanion, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.PhoneIphone, "iOS 伴随 App 配对", modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = onOpenTaskCenter, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Notifications, "任务中心", modifier = Modifier.size(16.dp))
-                }
             }
         }
     }

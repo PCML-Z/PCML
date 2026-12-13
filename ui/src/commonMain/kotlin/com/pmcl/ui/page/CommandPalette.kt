@@ -221,7 +221,10 @@ fun buildSearchIndex(vm: LauncherViewModel): List<SearchItem> {
             add(SearchItem(I18n.t("settings.section.kernels"), I18n.t("search.nav.settings"), PmclIcons.Kernel, GROUP_NAV, listOf("kernel", "csharp", "rust", I18n.t("cmd.kw.kernel"), I18n.t("cmd.kw.settings"))) {
                 vm.requestSecondaryNav("settings", "kernels")
             })
-            add(SearchItem(I18n.t("settings.section.automation"), I18n.t("search.nav.settings"), PmclIcons.Bolt, GROUP_NAV, listOf("automation", "kotlin", "java", "cpp", "go", I18n.t("cmd.kw.settings"))) {
+            add(SearchItem(I18n.t("settings.section.pairing"), I18n.t("search.nav.settings"), PmclIcons.Qr, GROUP_NAV, listOf("pair", "pairing", "phone", "配对", I18n.t("cmd.kw.settings"))) {
+                vm.requestSecondaryNav("settings", "pairing")
+            })
+            add(SearchItem(I18n.t("settings.section.automation"), I18n.t("search.nav.settings"), PmclIcons.Bolt, GROUP_NAV, listOf("automation", "java", "cpp", "go", I18n.t("cmd.kw.settings"))) {
                 vm.requestSecondaryNav("settings", "automation")
             })
             add(SearchItem(I18n.t("settings.section.theme"), I18n.t("search.nav.settings"), PmclIcons.Palette, GROUP_NAV, listOf("theme", I18n.t("cmd.kw.theme"))) {
@@ -235,9 +238,6 @@ fun buildSearchIndex(vm: LauncherViewModel): List<SearchItem> {
             })
             add(SearchItem(I18n.t("settings.section.compile"), I18n.t("search.nav.settings"), PmclIcons.Wrench, GROUP_NAV, listOf("cargo", "cmake", "compile", "toolchain", I18n.t("cmd.kw.settings"))) {
                 vm.requestSecondaryNav("settings", "compile")
-            })
-            add(SearchItem(I18n.t("settings.section.cursor"), I18n.t("search.nav.settings"), PmclIcons.Key, GROUP_NAV, listOf("cursor", "mcp", "agent", "智能体", I18n.t("cmd.kw.settings"))) {
-                vm.requestSecondaryNav("settings", "cursor")
             })
             if (System.getProperty("os.name", "").lowercase().contains("mac")) {
                 add(SearchItem(I18n.t("settings.mac_game_mode"), I18n.t("search.nav.settings"), PmclIcons.Launch, GROUP_NAV, listOf("game mode", "gamemode", "macos", I18n.t("cmd.kw.settings"))) {

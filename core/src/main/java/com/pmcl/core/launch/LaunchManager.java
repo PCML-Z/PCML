@@ -86,9 +86,9 @@ public final class LaunchManager {
     }
 
     /**
-     * 启动前门禁：设备绑定保护 + 插件 beforeLaunch。
+     * 启动前门禁：插件 beforeLaunch。
      * 桌面 {@link #launchAsync} 与同步 {@link #launch}（含 Companion）必须共用此校验，
-     * 避免未授权设备或插件策略被旁路。
+     * 避免插件策略被旁路。
      *
      * @return {@code null} 表示允许启动；非 null 为拒绝原因（可对用户展示）
      */
@@ -106,18 +106,6 @@ public final class LaunchManager {
                                      GameLogger logger) {
         if (profile == null) {
             return "[PMCL] 启动配置为空，已取消";
-        }
-        // 设备保护：开启标记或许可证字段残留时 fail-closed，清空字段不能绕过
-        if (preferences != null && preferences.shouldEnforceDeviceProtection()) {
-            boolean allowed = com.pmcl.core.auth.DeviceBinder.verifyOnLaunch(
-                    preferences.getDeviceProtectionLicense(),
-                    preferences.getDeviceProtectionPublicKey());
-            if (!allowed) {
-                String denyMsg = "[PMCL] 设备未授权：当前设备与绑定设备不匹配，启动已取消";
-                if (logger != null) logger.append(denyMsg);
-                if (onLog != null) onLog.accept(denyMsg);
-                return denyMsg;
-            }
         }
         // 插件 beforeLaunch 可取消启动
         if (pluginManager != null) {
@@ -434,7 +422,7 @@ public final class LaunchManager {
             // P2-4: readerHolder 声明在 try 块之前，确保 catch 块也能访问以 join 线程
             Thread[] readerHolder = new Thread[2];
             try {
-                // 与同步 launch() 共用门禁（设备绑定 + 插件 beforeLaunch）
+                // 与同步 launch() 共用门禁（插件 beforeLaunch）
                 String deny = verifyBeforeLaunch(profile, onLog, logger);
                 if (deny != null) {
                     return EXIT_CANCELLED;

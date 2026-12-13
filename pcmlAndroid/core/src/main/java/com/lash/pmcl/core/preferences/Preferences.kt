@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 启动器偏好设置持久化（JSON 文件）— Android 精简版。
  *
- * 桌面版字段众多（窗口边框、视差背景、Mio Mode、Metal 渲染、设备绑定等），
+ * 桌面版字段众多（窗口边框、视差背景、Mio Mode、Metal 渲染等），
  * Android 上无意义或不可用，本类只保留移动端真正使用的子集：
  * - 主题/语言
  * - 下载/网络（镜像、代理、限速、断点续传、分片线程数）

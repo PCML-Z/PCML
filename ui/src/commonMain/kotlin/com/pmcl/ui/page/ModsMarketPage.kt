@@ -4,6 +4,8 @@ import com.pmcl.ui.widget.pmclVerticalScroll
 import com.pmcl.ui.widget.pmclHorizontalScroll
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,9 +47,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -91,7 +101,9 @@ import com.pmcl.ui.viewmodel.marketDownloadKey
 import com.pmcl.ui.viewmodel.clearDepInstallResult
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.util.lerp
 import com.pmcl.ui.util.decodeSampledBitmap
 import java.awt.Desktop
 import java.net.URI
@@ -188,30 +200,37 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
     val pageCount = if (sourceTab == TAB_MCMOD) max(1, mcmodPageCount)
         else max(1, ceil(total / MARKET_PAGE_SIZE.toDouble()).toInt())
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    val openScope = rememberCoroutineScope()
+    val openProgress = remember { Animatable(if (detailProject != null) 1f else 0f) }
+    var openOrigin by remember { mutableStateOf<MarketCardBounds?>(null) }
+    var closingDetail by remember { mutableStateOf(false) }
+    var hostInWindow by remember { mutableStateOf(Offset.Zero) }
+    val cardBounds = remember { HashMap<String, MarketCardBounds>() }
+    val detailOpen = detailProject != null
+
+    LaunchedEffect(detailProject?.getId(), closingDetail) {
+        if (closingDetail) return@LaunchedEffect
         if (detailProject != null) {
-            val dp = detailProject
-            if (dp != null) {
-                ModDetailView(
-                    project = dp,
-                    vm = vm,
-                    searchGameVersion = gameVersion,
-                    searchLoader = if (sourceTab == TAB_MCMOD) "" else loader,
-                    searchProjectType = projectType,
-                    knownVersions = knownVersions,
-                    localVersionInfos = localVersionInfos,
-                    instances = instances,
-                    translateEnabled = false,
-                    translationCache = translationCache,
-                    filesOnly = filesOnly,
-                    onBack = { vm.closeModDetail() },
-                    onFiltersChanged = { gv, ld ->
-                        gameVersion = gv
-                        loader = ld
-                    }
-                )
-            }
+            openProgress.animateTo(
+                1f,
+                tween(MotionTokens.DURATION_MEDIUM, easing = MotionTokens.EasingEmphasizedDecelerate)
+            )
         } else {
+            openProgress.snapTo(0f)
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)
+            .onGloballyPositioned { hostInWindow = it.positionInWindow() }
+    ) {
+        Column(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = if (!detailOpen) 1f else {
+                    (1f - ((openProgress.value - 0.12f) / 0.88f).coerceIn(0f, 1f))
+                }
+            }
+        ) {
             MarketTabRow(
                 selectedTab = sourceTab,
                 onSelectGame = { vm.requestSecondaryNav("download", "versions") },
@@ -402,7 +421,17 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
                                         MarketProjectCard(
                                             project = project,
                                             modifier = Modifier.weight(1f),
+                                            onBounds = { raw ->
+                                                cardBounds[marketCardKey(project)] = MarketCardBounds(
+                                                    raw.left - hostInWindow.x,
+                                                    raw.top - hostInWindow.y,
+                                                    raw.width,
+                                                    raw.height
+                                                )
+                                            },
                                             onClick = {
+                                                openOrigin = cardBounds[marketCardKey(project)]
+                                                closingDetail = false
                                                 vm.openModDetail(
                                                     project,
                                                     gameVersion.ifBlank { null },
@@ -456,6 +485,54 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
                     )
                 }
             }
+            }
+        }
+        val opened = detailProject
+        if (opened != null) {
+            Box(
+                Modifier.fillMaxSize().marketCardReveal(openProgress) { openOrigin }
+            ) {
+                Column(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val revealed = ((openProgress.value - 0.22f) / 0.78f).coerceIn(0f, 1f)
+                        alpha = revealed
+                    }
+                ) {
+                    ModDetailView(
+                        project = opened,
+                        vm = vm,
+                        searchGameVersion = gameVersion,
+                        searchLoader = if (sourceTab == TAB_MCMOD) "" else loader,
+                        searchProjectType = projectType,
+                        knownVersions = knownVersions,
+                        localVersionInfos = localVersionInfos,
+                        instances = instances,
+                        translateEnabled = false,
+                        translationCache = translationCache,
+                        filesOnly = filesOnly,
+                        onBack = {
+                            if (!closingDetail) {
+                            closingDetail = true
+                            openScope.launch {
+                                openProgress.animateTo(
+                                    0f,
+                                    tween(
+                                        MotionTokens.DURATION_MEDIUM,
+                                        easing = MotionTokens.EasingEmphasizedAccelerate
+                                    )
+                                )
+                                vm.closeModDetail()
+                                openOrigin = null
+                                closingDetail = false
+                            }
+                            }
+                        },
+                        onFiltersChanged = { gv, ld ->
+                            gameVersion = gv
+                            loader = ld
+                        }
+                    )
+                }
             }
         }
     }
@@ -718,11 +795,53 @@ private fun mcmodHostLabel(link: McmodCatalog.HostLink): String {
     return listOf(host, type, link.slug).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
+private data class MarketCardBounds(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float
+)
+
+private fun marketCardKey(project: ModProject): String =
+    (project.getSource() ?: "") + "/" + (project.getId() ?: project.getName() ?: "")
+
+/** 详情从被点击的卡片矩形展开。进度只在绘制时读取，避免每一帧重组整页。 */
+private fun Modifier.marketCardReveal(
+    progress: Animatable<Float, AnimationVector1D>,
+    origin: () -> MarketCardBounds?
+): Modifier = drawWithContent {
+    val p = progress.value.coerceIn(0f, 1f)
+    val bounds = origin()
+    val radius = lerp(12.dp.toPx(), 0f, p)
+    val rect = if (bounds == null || bounds.width <= 1f || bounds.height <= 1f) {
+        val insetX = size.width * (1f - p) * 0.08f
+        val insetY = size.height * (1f - p) * 0.08f
+        Rect(insetX, insetY, size.width - insetX, size.height - insetY)
+    } else if (p >= 0.999f) {
+        Rect(0f, 0f, size.width, size.height)
+    } else {
+        val left = lerp(bounds.left, 0f, p)
+        val top = lerp(bounds.top, 0f, p)
+        Rect(
+            left,
+            top,
+            lerp(bounds.left + bounds.width, size.width, p).coerceAtLeast(left + 1f),
+            lerp(bounds.top + bounds.height, size.height, p).coerceAtLeast(top + 1f)
+        )
+    }
+    val path = Path().apply {
+        addRoundRect(RoundRect(rect, CornerRadius(radius, radius)))
+    }
+    val content = this
+    clipPath(path) { content.drawContent() }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MarketProjectCard(
     project: ModProject,
     modifier: Modifier = Modifier,
+    onBounds: (MarketCardBounds) -> Unit = {},
     onClick: () -> Unit
 ) {
     val name = project.getName() ?: ""
@@ -752,8 +871,25 @@ private fun MarketProjectCard(
         tween(MotionTokens.DURATION_SHORT),
         label = "marketCardBorder"
     )
+    val pressScale by animateFloatAsState(
+        if (pressed) 0.98f else 1f,
+        tween(MotionTokens.DURATION_SHORT, easing = MotionTokens.EasingEmphasized),
+        label = "marketCardPress"
+    )
     Column(
         modifier
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInWindow()
+                onBounds(MarketCardBounds(
+                    pos.x, pos.y,
+                    coords.size.width.toFloat(),
+                    coords.size.height.toFloat()
+                ))
+            }
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(shape)
             .cardSlot(projectSlot, name.ifBlank { "模组" })
             .background(cardSlotContainer(projectSlot, glassContainerColor(MaterialTheme.colorScheme.surface)))

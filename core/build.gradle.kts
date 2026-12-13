@@ -71,8 +71,6 @@ dependencies {
     // QR code generation
     implementation(libs.zxing.core)
     implementation(libs.zxing.javase)
-    // 自动化命令在启动器里编译 Kotlin。C / C++ / Go 不附带编译器。
-    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:${libs.versions.kotlin.get()}")
 
     // GLFW macOS icon-fix agent（独立 source set，勿继承 implementation 以免拉到 Java 21 工程）
     add(glfwAgent.implementationConfigurationName, libs.asm)

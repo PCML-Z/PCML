@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
  * 玻璃主题卡片：在内容下方铺设一层半透明 + 模糊的毛玻璃层，
  * 让背景视差/壁纸透出，营造 iOS Liquid Glass / macOS Frosted 风格。
  *
- * 项目内已有 5 处 Modifier.blur() 成功先例（ModsMarketPage、CompanionPairDialog 等），
+ * 项目内已有 Modifier.blur() 先例（ModsMarketPage、设备配对页等），
  * Skia `ImageFilter::MakeBlur` 走 GPU 加速，性能开销可控。
  *
  * 仅在玻璃主题开启时由调用方使用。组件本身保持无状态。

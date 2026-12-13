@@ -206,7 +206,7 @@ private class SettingsCategory(
     val label: String get() = I18n.t(labelKey)
 }
 
-/** 原生设置能覆盖的分区；其余分区（账户登录、设备绑定、许可证等流程较复杂）仍走经典页面。 */
+/** 原生设置能覆盖的分区；其余分区（账户登录、许可证等流程较复杂）仍走经典页面。 */
 internal val nativeSettingSections = mapOf(
     "launcher" to "launcher",
     "theme" to "theme",
@@ -218,7 +218,7 @@ internal val nativeSettingSections = mapOf(
 )
 
 private val classicSections = listOf(
-    "accounts", "automation", "compile", "cursor", "updates", "git-tree", "device", "about", "feedback", "licenses", "kernels", "extensions"
+    "accounts", "pairing", "automation", "compile", "updates", "about", "feedback", "licenses", "kernels", "extensions"
 )
 
 private val isMacOs = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("mac")

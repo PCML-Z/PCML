@@ -45,7 +45,7 @@ class I18nTest {
     @Test
     void placeholderAndUpsideDownStayIntact() {
         I18n.setLocale(I18n.EN_US);
-        String filled = I18n.t("settings.git_tree.source", "main", "origin");
+        String filled = I18n.t("update.hot_ready", "main", "origin");
         assertTrue(filled.contains("main") && filled.contains("origin"), filled);
 
         I18n.setLocale(I18n.UD_EN);

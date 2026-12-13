@@ -540,12 +540,10 @@ class PmclHostServer(
                 return errorEnvelope(null, "launch", "profile_build_failed", e.message ?: "构造启动配置失败")
             }
 
-            // 与桌面 launchAsync 对齐：设备绑定保护 + 插件 beforeLaunch（认领槽位前拒绝）
+            // 与桌面 launchAsync 对齐：插件 beforeLaunch（认领槽位前拒绝）
             val preDeny = core.launch().verifyBeforeLaunch(profile)
             if (preDeny != null) {
                 val code = when {
-                    preDeny.contains("设备未授权") || preDeny.contains("device", ignoreCase = true) ->
-                        "device_denied"
                     preDeny.contains("plugin", ignoreCase = true) ->
                         "plugin_cancelled"
                     else -> "launch_denied"

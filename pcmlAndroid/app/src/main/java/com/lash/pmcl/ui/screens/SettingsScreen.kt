@@ -211,9 +211,6 @@ fun SettingsScreen(
             item { SectionHeader("GitHub Release 同步") }
             item { GithubSyncCard(preferences) }
 
-            item { SectionHeader("设备绑定保护") }
-            item { DeviceBindingCard() }
-
             item { SectionHeader("关于") }
             item { AboutCard(appVersion) }
         }
@@ -1010,61 +1007,6 @@ private fun GithubSyncCard(preferences: Preferences) {
             Spacer(Modifier.width(8.dp))
             Text(if (syncEnabled) "等待检查..." else "未启用", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
         }
-    }
-}
-
-// ==================== 11. 设备绑定保护 ====================
-@Composable
-private fun DeviceBindingCard() {
-    var showNotice by remember { mutableStateOf(false) }
-
-    SettingsCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Shield, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
-            Spacer(Modifier.width(8.dp))
-            Text("设备绑定保护", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Surface(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(4.dp),
-            ) {
-                Text("未配置 (Android 暂不支持)", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text("使用唯一设备加密码将启动器和游戏绑定到当前设备。Android 端暂不支持此功能。",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = {}, enabled = false) { Text("开启保护") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = {}, enabled = false) { Text("导出私钥") }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showNotice = true }) { Text("注意事项", style = MaterialTheme.typography.labelSmall) }
-        }
-    }
-
-    if (showNotice) {
-        AlertDialog(
-            onDismissRequest = { showNotice = false },
-            title = { Text("设备绑定保护 - 注意事项") },
-            text = {
-                Column {
-                    val notices = listOf(
-                        "1. 开启保护后，启动器将生成唯一设备加密码和 RSA-2048 密钥对，将启动器和游戏绑定到当前设备。",
-                        "2. 绑定后，启动器和游戏文件被复制到其他设备时将无法启动，防止未授权使用。",
-                        "3. 私钥是关闭或迁移保护的唯一凭证，开启时务必设置强密码并妥善保存导出的私钥文件。",
-                        "4. 私钥丢失后将无法关闭保护，也无法在其他设备恢复，请务必备份。",
-                        "5. 设备加密码基于硬件指纹实时派生，不存盘，无法从文件中提取。",
-                        "6. 本地私钥副本使用设备码加密，复制到其他设备后因设备码不同无法解密。",
-                        "7. 更换硬件可能导致设备码变化，此时需用私钥重新绑定到新设备。",
-                        "8. 关闭保护需导入私钥并验证密码，确保仅授权用户可解除绑定。",
-                    )
-                    notices.forEach { Text(it, style = MaterialTheme.typography.bodySmall); Spacer(Modifier.height(6.dp)) }
-                }
-            },
-            confirmButton = { Button(onClick = { showNotice = false }) { Text("我已了解") } },
-        )
     }
 }
 

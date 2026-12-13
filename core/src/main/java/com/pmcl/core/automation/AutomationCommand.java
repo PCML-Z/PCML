@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** 用户自己的自动化命令。Kotlin / Java 存源码，C / C++ / Go 只存已编译的可执行文件。 */
+/** 用户自己的自动化命令。Java 存源码，C / C++ / Go 只存已编译的可执行文件。 */
 public final class AutomationCommand {
 
     public static final int MAX_COMMANDS = 12;

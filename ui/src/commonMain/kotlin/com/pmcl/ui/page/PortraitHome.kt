@@ -36,9 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -130,7 +127,6 @@ fun <T> PortraitShell(
     stageKey: Any,
     motion: Int,
     searchFocusRequester: FocusRequester,
-    onOpenTaskCenter: () -> Unit,
     onBack: () -> Unit,
     onSelectSection: (String) -> Unit,
     onOpen: (NavDestination, String) -> Unit,
@@ -146,7 +142,7 @@ fun <T> PortraitShell(
     CompositionLocalProvider(LocalPortrait provides true) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(4.dp))
-            PortraitTopBar(vm, searchFocusRequester, onBack, onOpenTaskCenter)
+            PortraitTopBar(vm, searchFocusRequester, onBack)
             Spacer(Modifier.height(8.dp))
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 PortraitStage(stageKey, motion, Modifier.fillMaxSize()) { key ->
@@ -219,10 +215,7 @@ private fun PortraitTopBar(
     vm: LauncherViewModel,
     searchFocusRequester: FocusRequester,
     onBack: () -> Unit,
-    onOpenTaskCenter: () -> Unit,
 ) {
-    val queue by vm.queueSummary.collectAsState()
-    val tasks = queue.active()
     Row(verticalAlignment = Alignment.CenterVertically) {
         PortraitMark(onClick = onBack)
         Spacer(Modifier.width(8.dp))
@@ -239,26 +232,6 @@ private fun PortraitTopBar(
                 focusRequester = searchFocusRequester,
                 pill = true
             )
-        }
-        Spacer(Modifier.width(2.dp))
-        IconButton(onClick = onOpenTaskCenter, modifier = Modifier.size(34.dp)) {
-            BadgedBox(badge = { PortraitTaskBadge(tasks) }) {
-                Icon(Icons.Filled.Notifications, contentDescription = I18n.t("nav.download"), tint = Ink)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PortraitTaskBadge(tasks: Int) {
-    AnimatedVisibility(
-        visible = tasks > 0,
-        enter = fadeIn(tween(MotionTokens.DURATION_SHORT)) +
-            androidx.compose.animation.scaleIn(tween(MotionTokens.DURATION_SHORT), initialScale = 0.7f),
-        exit = fadeOut(tween(MotionTokens.DURATION_SHORT))
-    ) {
-        Badge(containerColor = Color(0xFF3B82F6)) {
-            Text(tasks.coerceAtMost(9).toString())
         }
     }
 }

@@ -35,16 +35,18 @@ class AutomationCommandTest {
     }
 
     @Test
-    void kotlinSourceRunsInASeparateProcess() throws Exception {
+    void savedKotlinCommandStaysButDoesNotRun() throws Exception {
         I18n.setLocale(I18n.ZH_CN);
-        AutomationCommand command = new AutomationCommand(
+        AutomationCommand command = AutomationCommand.sanitize(
                 "kt1", "kotlin", AutomationCommand.KOTLIN, AutomationCommand.TRIGGER_MANUAL, true,
                 "fun main() { println(\"kt-ok\") }",
                 "", List.of());
+        assertNotNull(command);
+        assertEquals(AutomationCommand.KOTLIN, command.getLanguage());
         AutomationRunner.Result result = AutomationRunner.run(
                 command, tmp, AutomationCommand.TRIGGER_MANUAL, "", "", null);
-        assertEquals(0, result.exitCode, result.summary());
-        assertTrue(result.output.contains("kt-ok"), result.summary());
+        assertEquals(-1, result.exitCode, result.summary());
+        assertTrue(result.output.contains("Kotlin"), result.summary());
     }
 
     @Test

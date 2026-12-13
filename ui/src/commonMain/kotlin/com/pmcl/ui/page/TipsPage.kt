@@ -278,12 +278,6 @@ private fun tipArticles() = listOf(
             "从好友页加入 EasyTier 或 ConnectX，如果对方带了虚拟 IP 和已经读到的端口，直连会被写成这个地址。陶瓦只进房间，不写 127.0.0.1。"
         ))
     ), "servers", null, "服务器"),
-    TipArticle("device", "设备保护关掉才算关", "把许可证文本删掉，启动还是会拦。", Icons.Filled.Shield, listOf(
-        TipSection("设置里的开关", listOf(
-            "在「设置 → 设备绑定」。打开之后每次启动都会核对这台电脑。",
-            "清空许可证字段没用，启动器另外记着保护还开着。要在这一页里关掉。"
-        ))
-    ), "settings", "device", "设置"),
     TipArticle("java", "单版本的 Java 会盖住全局", "架构不对，主版本对了也没用。", Icons.Filled.Memory, listOf(
         TipSection("填哪里", listOf(
             "全局在「设置 → Java 行为管理」。某个版本要单独用，去启动页填「版本 Java」，选 java 可执行文件，不是选一个文件夹。",

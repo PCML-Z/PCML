@@ -60,7 +60,7 @@ import com.pmcl.ui.viewmodel.PolicyChange
 import com.pmcl.ui.viewmodel.PolicyChangelog
 import com.pmcl.ui.windowDragModifier
 
-/** 独立公告窗口：任务中心的「公告栏」点开后在主窗口之外弹出。 */
+/** 独立政策公告窗口，在主窗口之外弹出。 */
 @Composable
 fun AnnouncementWindow(
     vm: LauncherViewModel,

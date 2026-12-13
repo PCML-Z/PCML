@@ -87,7 +87,6 @@ fun App(
     vm: LauncherViewModel,
     themeState: ThemeState,
     searchFocusRequester: FocusRequester? = null,
-    onOpenTaskCenter: () -> Unit = {},
     header: @Composable (Boolean) -> Unit = {},
 ) {
     // 直接把 vm.themeState 设为 themeState，让 ViewModel 的 refreshWallpaperColor 能更新它
@@ -200,12 +199,12 @@ fun App(
                         } else {
                             PmclDesktops(vm, onOpenSettings = {
                                 vm.requestSecondaryNav("settings", "launcher")
-                            }) { MainWindowContent(vm, searchFocusRequester, onOpenTaskCenter, header) }
+                            }) { MainWindowContent(vm, searchFocusRequester, header) }
                         }
                     } else {
                         PmclDesktops(vm, onOpenSettings = {
                                 vm.requestSecondaryNav("settings", "launcher")
-                            }) { MainWindowContent(vm, searchFocusRequester, onOpenTaskCenter, header) }
+                            }) { MainWindowContent(vm, searchFocusRequester, header) }
                     }
                     if (!agreementAccepted) {
                         AgreementGateDialog(vm)
@@ -585,7 +584,6 @@ private fun LauncherPageBody(vm: LauncherViewModel, current: NavTarget, sectionI
 private fun MainWindowContent(
     vm: LauncherViewModel,
     searchFocusRequester: FocusRequester?,
-    onOpenTaskCenter: () -> Unit,
     header: @Composable (Boolean) -> Unit = {},
 ) {
     val desktopHost = LocalDesktopHost.current
@@ -1119,7 +1117,6 @@ private fun MainWindowContent(
             },
             motion = navDirection,
             searchFocusRequester = portraitFocus,
-            onOpenTaskCenter = onOpenTaskCenter,
             onBack = {
                 when {
                     portraitDrawer -> portraitDrawer = false

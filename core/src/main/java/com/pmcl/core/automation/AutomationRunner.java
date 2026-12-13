@@ -7,8 +7,6 @@ import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PrintStream;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,7 +18,7 @@ import java.util.function.Consumer;
 
 /**
  * 编译并运行用户的自动化命令。
- * Kotlin / Java 由本进程里的编译器产出 class，再交给独立的 java 进程。
+ * Java 由本进程里的编译器产出 class，再交给独立的 java 进程。
  * C、C++、Go 只执行用户已经编译好的文件，不调用编译器，也不经过 shell。
  */
 public final class AutomationRunner {
@@ -84,20 +82,17 @@ public final class AutomationRunner {
             return new Result(command.getName(), -1, I18n.t("settings.automation.failed", "path"));
         }
         Files.createDirectories(dir);
+        if (AutomationCommand.KOTLIN.equals(command.getLanguage())) {
+            return new Result(command.getName(), -1, I18n.t("settings.automation.no_kotlin"));
+        }
         List<String> cmd;
         if (command.isJvm()) {
             String sourceError = validateSource(command);
             if (sourceError != null) return new Result(command.getName(), -1, sourceError);
             deleteClasses(dir);
-            if (AutomationCommand.JAVA.equals(command.getLanguage())) {
-                String compiled = compileJava(dir, command.getSource());
-                if (compiled != null) return new Result(command.getName(), -1, compiled);
-                cmd = javaCommand(dir, "Main", command.getArgs());
-            } else {
-                String compiled = compileKotlin(dir, command.getSource());
-                if (compiled != null) return new Result(command.getName(), -1, compiled);
-                cmd = javaCommand(dir, "MainKt", command.getArgs());
-            }
+            String compiled = compileJava(dir, command.getSource());
+            if (compiled != null) return new Result(command.getName(), -1, compiled);
+            cmd = javaCommand(dir, command.getArgs());
         } else {
             if (command.getExecutable().isEmpty()) {
                 return new Result(command.getName(), -1, I18n.t("settings.automation.no_executable"));
@@ -122,11 +117,7 @@ public final class AutomationRunner {
                 return I18n.t("settings.automation.no_package");
             }
         }
-        if (AutomationCommand.JAVA.equals(command.getLanguage())) {
-            if (!source.contains("class Main")) return I18n.t("settings.automation.need_java_main");
-        } else if (!source.contains("fun main")) {
-            return I18n.t("settings.automation.need_kotlin_main");
-        }
+        if (!source.contains("class Main")) return I18n.t("settings.automation.need_java_main");
         return null;
     }
 
@@ -148,59 +139,16 @@ public final class AutomationRunner {
         return null;
     }
 
-    private static String compileKotlin(Path dir, String source) throws Exception {
-        Path file = dir.resolve("Main.kt");
-        Files.writeString(file, source, StandardCharsets.UTF_8);
-        Class<?> compilerClass;
-        try {
-            compilerClass = Class.forName("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler");
-        } catch (ClassNotFoundException e) {
-            return I18n.t("settings.automation.no_kotlin");
-        }
-        Object compiler = compilerClass.getDeclaredConstructor().newInstance();
-        Method exec = null;
-        for (Method method : compilerClass.getMethods()) {
-            if (!"exec".equals(method.getName())) continue;
-            Class<?>[] params = method.getParameterTypes();
-            if (params.length == 2 && params[0] == PrintStream.class && params[1].isArray()) {
-                exec = method;
-                break;
-            }
-        }
-        if (exec == null) return I18n.t("settings.automation.no_kotlin");
-        String stdlib = stdlibPath();
-        if (stdlib == null) return I18n.t("settings.automation.no_kotlin");
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        PrintStream stream = new PrintStream(err, true, StandardCharsets.UTF_8);
-        Object code = exec.invoke(compiler, new Object[]{stream, new String[]{
-                file.toString(),
-                "-d", dir.toString(),
-                "-classpath", stdlib,
-                "-jvm-target", "17"
-        }});
-        stream.flush();
-        if (code == null || !"OK".equals(String.valueOf(code))) {
-            String message = clip(err.toString(StandardCharsets.UTF_8));
-            return message.isBlank() ? String.valueOf(code) : message;
-        }
-        return null;
-    }
-
-    private static List<String> javaCommand(Path dir, String mainClass, List<String> args) {
+    private static List<String> javaCommand(Path dir, List<String> args) {
         String javaBin = Path.of(System.getProperty("java.home"))
                 .resolve("bin")
                 .resolve(isWindows() ? "java.exe" : "java")
                 .toString();
-        String classpath = dir.toString();
-        if ("MainKt".equals(mainClass)) {
-            String stdlib = stdlibPath();
-            if (stdlib != null) classpath = dir + java.io.File.pathSeparator + stdlib;
-        }
         List<String> cmd = new ArrayList<>();
         cmd.add(javaBin);
         cmd.add("-cp");
-        cmd.add(classpath);
-        cmd.add(mainClass);
+        cmd.add(dir.toString());
+        cmd.add("Main");
         cmd.addAll(args);
         return cmd;
     }
@@ -277,22 +225,6 @@ public final class AutomationRunner {
         if (env != null && !env.isBlank()) {
             Path fromEnv = Path.of(env).resolve("bin").resolve(name);
             if (Files.isRegularFile(fromEnv)) return fromEnv;
-        }
-        return null;
-    }
-
-    private static String stdlibPath() {
-        try {
-            var source = kotlin.Unit.class.getProtectionDomain().getCodeSource();
-            if (source != null && source.getLocation() != null) {
-                return Path.of(source.getLocation().toURI()).toString();
-            }
-        } catch (Exception ignored) {
-        }
-        String classpath = System.getProperty("java.class.path", "");
-        for (String part : classpath.split(java.io.File.pathSeparator)) {
-            String lower = part.toLowerCase(Locale.ROOT);
-            if (lower.contains("kotlin-stdlib") && !lower.contains("kotlin-stdlib-common")) return part;
         }
         return null;
     }

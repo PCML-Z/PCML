@@ -17,7 +17,7 @@ fun nativePackageVersion(raw: String): String {
     val suffix = trimmed.substring(match.range.last + 1)
     val letter = suffix.firstOrNull()
     val bump = when {
-        letter == null -> 0
+        letter == null || letter == '+' -> 0
         letter in 'a'..'z' -> letter - 'a' + 1
         letter in 'A'..'Z' -> letter - 'A' + 1
         else -> 1
@@ -318,7 +318,7 @@ tasks.register<Jar>("fatJar") {
     archiveClassifier.set("all")
     archiveVersion.set(pmclVersion.get())
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    // kotlin-compiler-embeddable pushes the merged jar past 65535 entries.
+    // 合并后的条目可能超过 65535，需要 Zip64。
     isZip64 = true
 
     manifest {

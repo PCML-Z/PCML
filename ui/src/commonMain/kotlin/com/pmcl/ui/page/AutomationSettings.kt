@@ -56,13 +56,7 @@ private const val JAVA_TEMPLATE = """public class Main {
 }
 """
 
-private const val KOTLIN_TEMPLATE = """fun main() {
-    println("PMCL")
-}
-"""
-
 private val LANGUAGES = listOf(
-    AutomationCommand.KOTLIN,
     AutomationCommand.JAVA,
     AutomationCommand.C,
     AutomationCommand.CPP,
@@ -192,16 +186,18 @@ private fun CommandCard(
                 }
             }
             Text(I18n.t("settings.automation.language"), style = MaterialTheme.typography.labelMedium)
+            val languages = if (command.language == AutomationCommand.KOTLIN) {
+                listOf(AutomationCommand.KOTLIN) + LANGUAGES
+            } else {
+                LANGUAGES
+            }
             AnimatedSegmentedSelector(
-                items = LANGUAGES.map { languageLabel(it) },
-                selectedIndex = LANGUAGES.indexOf(command.language).coerceAtLeast(0),
+                items = languages.map { languageLabel(it) },
+                selectedIndex = languages.indexOf(command.language).coerceAtLeast(0),
                 onSelect = { index ->
-                    val language = LANGUAGES[index]
+                    val language = languages[index]
                     val source = when {
-                        language == AutomationCommand.JAVA &&
-                            (command.source.isBlank() || command.source.trim() == KOTLIN_TEMPLATE.trim()) -> JAVA_TEMPLATE
-                        language == AutomationCommand.KOTLIN &&
-                            (command.source.isBlank() || command.source.trim() == JAVA_TEMPLATE.trim()) -> KOTLIN_TEMPLATE
+                        language == AutomationCommand.JAVA && command.source.isBlank() -> JAVA_TEMPLATE
                         AutomationCommand.isJvm(language) -> command.source
                         else -> ""
                     }

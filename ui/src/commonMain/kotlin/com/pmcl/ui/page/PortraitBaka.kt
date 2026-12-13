@@ -829,7 +829,7 @@ internal fun portraitGroups(sections: List<SecondarySection>): List<Pair<String,
     val used = LinkedHashSet<String>()
     fun take(ids: List<String>): List<SecondarySection> =
         ids.mapNotNull { id -> byId[id]?.also { used += id } }
-    val security = take(listOf("accounts", "device", "network"))
+    val security = take(listOf("accounts", "pairing", "network"))
     val game = take(listOf("java", "game", "launcher", "automation"))
     val personal = take(listOf("theme", "updates", "about"))
     val more = sections.filter { it.id !in used }
@@ -843,7 +843,6 @@ internal fun portraitGroups(sections: List<SecondarySection>): List<Pair<String,
 
 private fun portraitHint(id: String): String = when (id) {
     "accounts", "list" -> "portrait.hint.accounts"
-    "device" -> "portrait.hint.device"
     "network" -> "portrait.hint.network"
     "java" -> "portrait.hint.java"
     "game" -> "portrait.hint.game"

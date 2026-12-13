@@ -80,7 +80,7 @@ public final class Preferences {
     private String customJvmArgs = "";
     /** 用户指定的游戏 Java Agent，启动时附加为 -javaagent。最多 {@link #MAX_JAVA_AGENTS} 个。 */
     private final java.util.List<JavaAgentSetting> javaAgents = new java.util.ArrayList<>();
-    /** 设置里的自动化命令。Kotlin / Java 存源码，C / C++ / Go 只存可执行文件路径。 */
+    /** 设置里的自动化命令。Java 存源码，C / C++ / Go 只存可执行文件路径。 */
     private final java.util.List<AutomationCommand> automationCommands = new java.util.ArrayList<>();
     private static final int MAX_JAVA_AGENTS = 8;
     private String gcType = "G1GC";
@@ -189,16 +189,6 @@ public final class Preferences {
     private boolean mioModeKeepAwake = true;       // L2+：游戏运行时不让屏幕和系统休眠
     private boolean mioModeDiscreteGpu = false;    // L2+：双显卡笔记本优先独立显卡
     private boolean mioModeGameMode = true;        // L2+：Linux GameMode，未安装则跳过
-
-    // ===== 设备绑定保护（DeviceBinder：11498 位设备加密码 + RSA 签名许可证）=====
-    // 开启后启动器和游戏绑定到当前设备，复制到其他设备无法启动/使用。
-    // 私钥由用户保管，保护开关状态变更需私钥签名新许可证。
-    private String deviceProtectionLicense = "";   // 签名许可证（含 enabled 标志）
-    private String deviceProtectionPublicKey = ""; // RSA 公钥 Base64（用于验签）
-    private String deviceProtectionLocalKey = "";  // 私钥本地副本（设备码加密）
-    private String deviceProtectionDeviceHash = ""; // 绑定的设备码哈希（用于 UI 显示绑定设备）
-    /** 用户通过设置页开启保护后为 true；官方关闭流程才会清掉。清空许可证字段不能绕过。 */
-    private boolean deviceProtectionEnforced = false;
 
     // ===== Metal 渲染（macOS Apple Silicon 专用）=====
     // 开启时自动下载 MetalRender mod + Sodium + Fabric API + ModMenu 到 mods 目录，
@@ -1064,42 +1054,6 @@ public final class Preferences {
     public synchronized boolean isMetalRenderEnabled() { return metalRenderEnabled; }
     public synchronized void setMetalRenderEnabled(boolean v) { metalRenderEnabled = v; scheduleSave(); }
 
-    // ===== 设备绑定保护 =====
-    /** 设备保护是否已配置（有许可证+公钥） */
-    public synchronized boolean isDeviceProtectionConfigured() {
-        return deviceProtectionLicense != null && !deviceProtectionLicense.isEmpty()
-                && deviceProtectionPublicKey != null && !deviceProtectionPublicKey.isEmpty();
-    }
-    /** 设备保护是否处于开启状态（许可证存在且 enabled=true） */
-    public synchronized boolean isDeviceProtectionEnabled() {
-        if (!isDeviceProtectionConfigured()) return false;
-        return com.pmcl.core.auth.DeviceBinder.isLicenseEnabled(deviceProtectionLicense);
-    }
-    /** 启动前是否强制校验设备保护（与许可证字段是否被清空无关） */
-    public synchronized boolean shouldEnforceDeviceProtection() {
-        return deviceProtectionEnforced;
-    }
-    public synchronized void setDeviceProtectionEnforced(boolean v) {
-        deviceProtectionEnforced = v;
-        scheduleSave();
-    }
-    public synchronized String getDeviceProtectionLicense() { return deviceProtectionLicense; }
-    public synchronized void setDeviceProtectionLicense(String v) {
-        deviceProtectionLicense = v == null ? "" : v; scheduleSave();
-    }
-    public synchronized String getDeviceProtectionPublicKey() { return deviceProtectionPublicKey; }
-    public synchronized void setDeviceProtectionPublicKey(String v) {
-        deviceProtectionPublicKey = v == null ? "" : v; scheduleSave();
-    }
-    public synchronized String getDeviceProtectionLocalKey() { return deviceProtectionLocalKey; }
-    public synchronized void setDeviceProtectionLocalKey(String v) {
-        deviceProtectionLocalKey = v == null ? "" : v; scheduleSave();
-    }
-    public synchronized String getDeviceProtectionDeviceHash() { return deviceProtectionDeviceHash; }
-    public synchronized void setDeviceProtectionDeviceHash(String v) {
-        deviceProtectionDeviceHash = v == null ? "" : v; scheduleSave();
-    }
-
     // ===== 多人联机 =====
     public synchronized String getMpBackend() {
         // 默认使用 Terracotta（HMCL 同款官方陶瓦联机实现）
@@ -1536,15 +1490,6 @@ public final class Preferences {
             }
             connectxServerAddress = loadString(o, "connectxServerAddress", "");
             connectxBinaryPath = loadString(o, "connectxBinaryPath", "");
-            deviceProtectionLicense = loadString(o, "deviceProtectionLicense", "");
-            deviceProtectionPublicKey = loadString(o, "deviceProtectionPublicKey", "");
-            deviceProtectionLocalKey = loadString(o, "deviceProtectionLocalKey", "");
-            deviceProtectionDeviceHash = loadString(o, "deviceProtectionDeviceHash", "");
-            deviceProtectionEnforced = loadBool(o, "deviceProtectionEnforced", false);
-            if (!deviceProtectionEnforced && isDeviceProtectionEnabled()) {
-                deviceProtectionEnforced = true;
-                scheduleSave();
-            }
         } catch (Exception e) {
             // 标量字段加载异常（理论上 loadInt/loadBool 等已有内部 try-catch，此处为兜底）
             System.err.println("[Preferences] 标量字段加载异常（将单独重试关键字段）: " + e.getMessage());
@@ -1568,11 +1513,6 @@ public final class Preferences {
                 } catch (RuntimeException ignored) {
                     // 中继地址损坏时保留默认值，不挡住其他字段。
                 }
-                deviceProtectionLicense = loadString(o, "deviceProtectionLicense", deviceProtectionLicense);
-                deviceProtectionPublicKey = loadString(o, "deviceProtectionPublicKey", deviceProtectionPublicKey);
-                deviceProtectionLocalKey = loadString(o, "deviceProtectionLocalKey", deviceProtectionLocalKey);
-                deviceProtectionDeviceHash = loadString(o, "deviceProtectionDeviceHash", deviceProtectionDeviceHash);
-                deviceProtectionEnforced = loadBool(o, "deviceProtectionEnforced", deviceProtectionEnforced);
             } catch (Exception e2) {
                 System.err.println("[Preferences] 关键字段恢复失败: " + e2.getMessage());
             }
@@ -1986,11 +1926,6 @@ public final class Preferences {
         o.addProperty("redstoneLocalPort", redstoneLocalPort);
         o.addProperty("redstoneMaxPlayers", redstoneMaxPlayers);
         o.addProperty("redstoneApiKey", encryptSecretForStorage(redstoneApiKey));
-        o.addProperty("deviceProtectionLicense", deviceProtectionLicense);
-        o.addProperty("deviceProtectionPublicKey", deviceProtectionPublicKey);
-        o.addProperty("deviceProtectionLocalKey", deviceProtectionLocalKey);
-        o.addProperty("deviceProtectionDeviceHash", deviceProtectionDeviceHash);
-        o.addProperty("deviceProtectionEnforced", deviceProtectionEnforced);
         JsonObject presetsObj = new JsonObject();
         for (var entry : launchPresets.entrySet()) {
             LaunchPreset p = entry.getValue();
