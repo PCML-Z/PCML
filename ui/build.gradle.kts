@@ -316,7 +316,8 @@ tasks.register<Jar>("fatJar") {
     dependsOn("desktopJar")
     archiveBaseName.set("pmcl")
     archiveClassifier.set("all")
-    archiveVersion.set(pmclVersion.get())
+    // 文件名不能用发行标题。Windows 不允许冒号，标题仍写在清单的 Implementation-Version 里。
+    archiveVersion.set(nativePackageVersion(pmclVersion.get()))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     // 合并后的条目可能超过 65535，需要 Zip64。
     isZip64 = true
