@@ -41,10 +41,16 @@ import com.pmcl.ui.viewmodel.playNextMusic
 import com.pmcl.ui.viewmodel.playPreviousMusic
 import com.pmcl.ui.viewmodel.stopMusic
 import com.pmcl.ui.viewmodel.toggleMusicPlayPause
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.awt.Frame
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.geom.RoundRectangle2D
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.Paths
 
 /**
@@ -156,8 +162,26 @@ fun main() = application {
         ?.let { Paths.get(it) }
         ?: Paths.get(System.getProperty("user.home"), ".pmcl")
     val prefPath = pmclDir.resolve("preferences.json")
+    val hadPreferences = remember { Files.exists(prefPath) }
     val borderless = remember { readBorderlessPref(prefPath.toString()) }
     val vm = remember { LauncherViewModel() }
+    LaunchedEffect(vm) {
+        if (!hadPreferences
+            && vm.launcherBgType.value == "none"
+            && vm.launcherBgImagePath.value.isBlank()
+            && vm.launcherBgVideoPath.value.isBlank()
+        ) {
+            val defaultImage = withContext(Dispatchers.IO) { installPackagedDefaultBackground(pmclDir) }
+            if (defaultImage != null
+                && vm.launcherBgType.value == "none"
+                && vm.launcherBgImagePath.value.isBlank()
+                && vm.launcherBgVideoPath.value.isBlank()
+            ) {
+                vm.setLauncherBgImagePath(defaultImage)
+                vm.setLauncherBgType("image")
+            }
+        }
+    }
     PmclDockIconEffect()
     val sharedThemeState = remember {
         ThemeState(initialDark = vm.preferences.isUseDarkTheme())
@@ -553,6 +577,7 @@ fun main() = application {
                     useDark = sharedThemeState.useDark
                 )
             }
+            com.pmcl.ui.studio.StudioAccountRequiredDialog(vm)
                 }
             }
         }
@@ -607,11 +632,53 @@ fun main() = application {
     }
 
     val studioWindows by vm.studioWindows.collectAsState()
-    studioWindows.forEach { id ->
-        key(id) {
-            com.pmcl.ui.studio.StudioWindow(vm, sharedThemeState, windowId = id, onClose = { vm.closeStudio(id) })
+    LaunchedEffect(account?.isGenuine) {
+        if (account?.isGenuine != true) vm.closeAllStudioWindows()
+    }
+    if (account?.isGenuine == true) {
+        studioWindows.forEach { id ->
+            key(id) {
+                com.pmcl.ui.studio.StudioWindow(vm, sharedThemeState, windowId = id, onClose = { vm.closeStudio(id) })
+            }
         }
     }
+}
+
+/** Copy the bundled release default into the work directory so the normal image path can load it. */
+private fun installPackagedDefaultBackground(workDir: Path): String? {
+    val target = workDir.resolve("defaults/pmcl-launcher-background.png")
+    try {
+        Files.createDirectories(target.parent)
+        if (!Files.isRegularFile(target)) {
+            val source = LauncherViewModel::class.java.getResourceAsStream(
+                "/Assets/Default/pmcl-launcher-background.png"
+            ) ?: throw IOException("发行默认背景资源不存在")
+            source.use { input ->
+                val temporary = Files.createTempFile(target.parent, "pmcl-background-", ".tmp")
+                try {
+                    Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING)
+                    try {
+                        Files.move(
+                            temporary,
+                            target,
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                        Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } finally {
+                    Files.deleteIfExists(temporary)
+                }
+            }
+        }
+        return target.toAbsolutePath().toString()
+    } catch (e: IOException) {
+        System.err.println("[PMCL] 发行默认背景初始化失败，继续使用原背景（${e.javaClass.simpleName}）")
+    } catch (e: SecurityException) {
+        System.err.println("[PMCL] 发行默认背景无权限初始化，继续使用原背景")
+    }
+    return null
 }
 
 /**

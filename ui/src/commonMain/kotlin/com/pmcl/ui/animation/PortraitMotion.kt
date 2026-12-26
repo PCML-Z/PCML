@@ -55,9 +55,6 @@ fun PortraitModeSwitch(
 /** 竖屏壳层内为 true。页面据此收紧横屏行，横屏布局不读这个值。 */
 val LocalPortrait = staticCompositionLocalOf { false }
 
-/** 竖屏壳已经画出页面标题时为 true，页内不再重复一条大标题。 */
-val LocalPortraitOwnsTitle = staticCompositionLocalOf { false }
-
 /**
  * 竖屏页面推进。列宽固定，只做短距横滑和淡入淡出。
  * 不使用横屏侧栏的快照虚化。

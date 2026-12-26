@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -191,7 +192,7 @@ fun BackupPage(vm: LauncherViewModel) {
     val removed = entries.count { it.change() == "removed" }
     val newest = snapshots.firstOrNull()
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         TypewriterTitle(I18n.t("backup.title"))
         Spacer(Modifier.height(12.dp))
         Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {

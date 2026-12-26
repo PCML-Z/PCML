@@ -68,6 +68,7 @@ fun PmclPluginStorePage(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<StorePlugin?>(null) }
+    var resolvingId by remember { mutableStateOf("") }
     var installing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusFailed by remember { mutableStateOf(false) }
@@ -114,10 +115,12 @@ fun PmclPluginStorePage(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                 plugin = current,
                 installedVersion = installed[current.id],
                 installing = installing,
+                resolving = resolvingId == current.id,
                 status = status,
                 statusFailed = statusFailed,
                 onBack = {
                     selected = null
+                    resolvingId = ""
                     status = null
                     statusFailed = false
                 },
@@ -190,8 +193,32 @@ fun PmclPluginStorePage(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                         items(plugins, key = { it.id }) { plugin ->
                             PluginStoreRow(plugin, installed[plugin.id]) {
                                 selected = plugin
-                                status = null
+                                resolvingId = plugin.id
+                                status = I18n.t("market.plugins.loading_release")
                                 statusFailed = false
+                                scope.launch {
+                                    try {
+                                        val release = withContext(Dispatchers.IO) { client.detail(plugin) }
+                                        if (selected?.id == plugin.id) {
+                                            selected = release
+                                            status = null
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: PmclPluginStoreClient.NoInstallableReleaseException) {
+                                        if (selected?.id == plugin.id) {
+                                            status = I18n.t("market.plugins.no_release", e.message ?: "")
+                                            statusFailed = true
+                                        }
+                                    } catch (e: Throwable) {
+                                        if (selected?.id == plugin.id) {
+                                            status = I18n.t("market.plugins.error", e.message ?: "?")
+                                            statusFailed = true
+                                        }
+                                    } finally {
+                                        if (resolvingId == plugin.id) resolvingId = ""
+                                    }
+                                }
                             }
                         }
                     }
@@ -287,6 +314,7 @@ private fun PluginStoreDetail(
     plugin: StorePlugin,
     installedVersion: String?,
     installing: Boolean,
+    resolving: Boolean,
     status: String?,
     statusFailed: Boolean,
     onBack: () -> Unit,
@@ -334,8 +362,13 @@ private fun PluginStoreDetail(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val badge = installBadge(plugin.version, installedVersion)
-                    Button(onClick = onInstall, enabled = !installing, shape = RoundedCornerShape(8.dp)) {
-                        if (installing) {
+                    val canInstall = plugin.downloadUrl.isNotBlank() && plugin.sha256.isNotBlank()
+                    Button(
+                        onClick = onInstall,
+                        enabled = canInstall && !installing && !resolving,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        if (installing || resolving) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
@@ -346,6 +379,7 @@ private fun PluginStoreDetail(
                         Text(
                             when {
                                 installing -> I18n.t("market.plugins.installing")
+                                resolving -> I18n.t("market.plugins.loading_release")
                                 badge == I18n.t("market.plugins.update") -> I18n.t("market.plugins.update")
                                 installedVersion != null -> I18n.t("market.plugins.installed")
                                 else -> I18n.t("market.plugins.install")
@@ -527,7 +561,11 @@ private fun pluginChips(plugin: StorePlugin, installedVersion: String?): List<St
 
 private fun pluginMetaLine(plugin: StorePlugin): String {
     val parts = ArrayList<String>(3)
-    parts.add(I18n.t("market.plugins.downloads", formatCount(plugin.downloads)))
+    if (plugin.downloadUrl.isBlank()) {
+        if (plugin.stars > 0L) parts.add(I18n.t("market.plugins.stars", formatCount(plugin.stars)))
+    } else if (plugin.downloads > 0L) {
+        parts.add(I18n.t("market.plugins.downloads", formatCount(plugin.downloads)))
+    }
     val updated = plugin.updatedAt.trim().take(10)
     if (updated.isNotBlank()) parts.add(updated)
     val size = formatSize(plugin.size)

@@ -118,6 +118,37 @@ class HotUpdateTest {
     }
 
     @Test
+    void freshGithubInstallReplacesAStaleBaseline(@TempDir Path home) throws Exception {
+        Path app = home.resolve("install").resolve("app");
+        Files.createDirectories(app);
+        writeJar(app.resolve("core-old.jar"));
+        assertEquals(AppResourceCheck.Status.OK, AppResourceCheck.check(home, app, "2.10.0").status());
+
+        Files.delete(app.resolve("core-old.jar"));
+        Files.writeString(app.resolve("pmcl.cfg"), "app.classpath=$APPDIR/core-new.jar\n");
+        writeJar(app.resolve("core-new.jar"));
+
+        AppResourceCheck.Report replaced = AppResourceCheck.check(home, app, "2.11.1");
+        assertEquals(AppResourceCheck.Status.OK, replaced.status());
+        assertEquals(AppResourceCheck.Status.OK, AppResourceCheck.check(home, app, "2.11.1").status());
+        assertTrue(Files.readString(AppResourceCheck.baselinePath(home)).contains("core-new.jar"));
+    }
+
+    @Test
+    void sameFileNamesWithChangedBytesStayBroken(@TempDir Path home) throws Exception {
+        Path app = home.resolve("app");
+        Files.createDirectories(app);
+        Path file = app.resolve("ok.dat");
+        Files.writeString(file, "good");
+        assertEquals(AppResourceCheck.Status.OK, AppResourceCheck.check(home, app, "2.11.1").status());
+
+        Files.writeString(file, "bad!");
+        AppResourceCheck.Report broken = AppResourceCheck.check(home, app, "2.11.1");
+        assertEquals(AppResourceCheck.Status.BROKEN, broken.status());
+        assertTrue(broken.detail().contains("app/ok.dat"));
+    }
+
+    @Test
     void tamperedInstalledManifestIsNotUsedForRepair(@TempDir Path home) throws Exception {
         Path app = home.resolve("app");
         Files.createDirectories(app);
@@ -377,6 +408,14 @@ class HotUpdateTest {
                 Files.setPosixFilePermissions(app.resolve("sub"), writable);
             }
             Files.deleteIfExists(stub);
+        }
+    }
+
+    private static void writeJar(Path jar) throws Exception {
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(jar))) {
+            zip.putNextEntry(new ZipEntry("a.txt"));
+            zip.write("hi".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
         }
     }
 

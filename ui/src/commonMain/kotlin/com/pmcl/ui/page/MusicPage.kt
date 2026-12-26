@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 import com.pmcl.ui.widget.pmclVerticalScroll
 import com.pmcl.ui.widget.pmclHorizontalScroll
@@ -98,7 +99,7 @@ fun MusicPage(vm: LauncherViewModel, sectionId: String = "player") {
         else -> "music.section.player"
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         when (sectionId) {
             "playlist" -> {
                 Row(

@@ -48,6 +48,8 @@ import com.pmcl.core.gamecontent.ShaderPackManager
 import com.pmcl.core.gamecontent.ConfigFileManager
 import com.pmcl.core.gamecontent.DatapackManager
 import com.pmcl.core.gamecontent.OfflineSkinLibrary
+import com.pmcl.core.friend.FriendManager
+import com.pmcl.core.friend.FriendProtocol
 import com.pmcl.core.install.IntegrityChecker
 import com.pmcl.core.launch.CrashAnalyzer
 import com.pmcl.core.compliance.DownloadCompliance
@@ -83,6 +85,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 内容管理先选定的目标。instanceId 为空时管理这个版本自己的游戏目录。
@@ -93,6 +96,28 @@ data class ContentManageTarget(val versionId: String, val instanceId: String)
 data class OptionalModPrompt(
     val preview: ModpackManager.ModpackPreview,
     val future: java.util.concurrent.CompletableFuture<Set<String>?>
+)
+
+data class FriendMessageNotification(
+    val id: Long,
+    val sender: String,
+    val preview: String
+)
+
+internal enum class ContentToggleKind { MOD, SHADER, RESOURCE_PACK, DATAPACK }
+
+internal enum class ContentTogglePhase { WORKING, SUCCEEDED, FAILED }
+
+internal data class ContentToggleIslandFeedback(
+    val kind: ContentToggleKind,
+    val itemName: String,
+    val enabled: Boolean,
+    val phase: ContentTogglePhase
+)
+
+internal data class SettingsToggleIslandFeedback(
+    val sectionName: String,
+    val enabled: Boolean
 )
 
 /**
@@ -163,6 +188,11 @@ class LauncherViewModel {
     private var musicListener: com.pmcl.music.player.MusicPlayerListener? = null
     /** 下载队列监听器引用（shutdown 时移除） */
     private var queueListener: java.util.function.Consumer<List<com.pmcl.core.download.DownloadQueueManager.QueueTask>>? = null
+    /** 好友消息监听器引用（shutdown 时移除） */
+    private var friendMessageListener: java.util.function.Consumer<FriendManager.FriendEvent>? = null
+    private val friendMessageGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val _friendMessageNotification = MutableStateFlow<FriendMessageNotification?>(null)
+    val friendMessageNotification: StateFlow<FriendMessageNotification?> = _friendMessageNotification.asStateFlow()
 
     private val optionalGate = Any()
     private val _optionalMods = MutableStateFlow<OptionalModPrompt?>(null)
@@ -567,10 +597,55 @@ class LauncherViewModel {
         try { syncListener?.let { core.githubSync()?.removeListener(it) } } catch (_: Throwable) {}
         try { musicListener?.let { musicPlayer.removeListener(it) } } catch (_: Throwable) {}
         try { queueListener?.let { core.downloadQueue().removeListener(it) } } catch (_: Throwable) {}
+        try { friendMessageListener?.let { core.friend()?.removeListener(it) } } catch (_: Throwable) {}
         flushAccounts()
         try { core.shutdown(!keepGames.get()) } catch (_: Throwable) {}
         try { stopMusic() } catch (_: Throwable) {}
         scope.cancel()
+    }
+
+    private fun initFriendMessageNotifications() {
+        val manager = core.friend() ?: return
+        val listener = java.util.function.Consumer<FriendManager.FriendEvent> { event ->
+            if (event.type != FriendManager.FriendEvent.Type.MESSAGE_RECEIVED) return@Consumer
+            val message = when (val data = event.data) {
+                is FriendProtocol.ChatMessage -> {
+                    val identity = data.from?.takeIf { it.isNotBlank() } ?: return@Consumer
+                    val entry = manager.getFriends().firstOrNull { it.identity == identity }
+                    val sender = entry?.displayName?.takeIf { it.isNotBlank() }
+                        ?: data.fromName?.takeIf { it.isNotBlank() }
+                        ?: identity.take(12)
+                    sender to data.text
+                }
+                is FriendProtocol.GroupMessage -> {
+                    val group = data.groupId?.let { manager.getStore().getGroup(it) }
+                    val sender = data.fromName?.takeIf { it.isNotBlank() } ?: I18n.t("common.unknown")
+                    val label = group?.name?.takeIf { it.isNotBlank() }?.let { "$it · $sender" } ?: sender
+                    label to data.text
+                }
+                else -> return@Consumer
+            }
+            val preview = message.second?.replace(Regex("\\s+"), " ")?.trim()
+                ?.takeIf { it.isNotBlank() }?.take(64) ?: return@Consumer
+            val notification = FriendMessageNotification(
+                id = friendMessageGeneration.incrementAndGet(),
+                sender = message.first,
+                preview = preview
+            )
+            _friendMessageNotification.value = notification
+            scope.launch {
+                delay(FRIEND_MESSAGE_NOTIFICATION_DURATION_MS)
+                _friendMessageNotification.update { current ->
+                    if (current?.id == notification.id) null else current
+                }
+            }
+        }
+        manager.addListener(listener)
+        friendMessageListener = listener
+    }
+
+    private companion object {
+        const val FRIEND_MESSAGE_NOTIFICATION_DURATION_MS = 8_000L
     }
 
     /** 退出前把内存里的账号写完。取消协程会丢掉还在排队的保存。 */
@@ -668,7 +743,7 @@ class LauncherViewModel {
 
     /** 桌面侧是否正在准备/运行游戏（供 Companion 互斥） */
     fun isDesktopLaunchBusy(): Boolean =
-        launchPreparing.get() || _gameRunning.value || _runningInstances.value.isNotEmpty()
+        launchPreparing.value || _gameRunning.value || _runningInstances.value.isNotEmpty()
 
     /** Companion 是否占用启动槽 */
     fun isCompanionLaunchBusy(): Boolean = companionLaunchBusy.get()
@@ -815,11 +890,76 @@ class LauncherViewModel {
     @PublishedApi internal val _installedMods = MutableStateFlow<List<ModMeta>>(emptyList())
     val installedMods: StateFlow<List<ModMeta>> = _installedMods.asStateFlow()
 
+    private val contentToggleFeedbackLock = Any()
+    private val contentToggleFeedbackGeneration = AtomicLong()
+    private val _contentToggleIslandFeedback = MutableStateFlow<ContentToggleIslandFeedback?>(null)
+    internal val contentToggleIslandFeedback: StateFlow<ContentToggleIslandFeedback?> =
+        _contentToggleIslandFeedback.asStateFlow()
+    private val settingsToggleFeedbackLock = Any()
+    private var settingsToggleFeedbackGeneration = 0L
+    private val _settingsToggleIslandFeedback = MutableStateFlow<SettingsToggleIslandFeedback?>(null)
+    internal val settingsToggleIslandFeedback: StateFlow<SettingsToggleIslandFeedback?> =
+        _settingsToggleIslandFeedback.asStateFlow()
+
     @PublishedApi internal val _modConflicts = MutableStateFlow<ModConflictChecker.Result?>(null)
     val modConflicts: StateFlow<ModConflictChecker.Result?> = _modConflicts.asStateFlow()
 
     @PublishedApi internal val _allModTags = MutableStateFlow<List<String>>(emptyList())
     val allModTags: StateFlow<List<String>> = _allModTags.asStateFlow()
+
+    internal fun beginContentToggleFeedback(
+        kind: ContentToggleKind,
+        itemName: String,
+        enabled: Boolean
+    ): Long = synchronized(contentToggleFeedbackLock) {
+            val generation = contentToggleFeedbackGeneration.incrementAndGet()
+            _contentToggleIslandFeedback.value =
+                ContentToggleIslandFeedback(kind, itemName, enabled, ContentTogglePhase.WORKING)
+            generation
+        }
+
+    internal fun finishContentToggleFeedback(generation: Long, succeeded: Boolean) {
+        val accepted = synchronized(contentToggleFeedbackLock) {
+            if (contentToggleFeedbackGeneration.get() != generation) {
+                false
+            } else {
+                val current = _contentToggleIslandFeedback.value
+                if (current == null) {
+                    false
+                } else {
+                    _contentToggleIslandFeedback.value = current.copy(
+                        phase = if (succeeded) ContentTogglePhase.SUCCEEDED else ContentTogglePhase.FAILED
+                    )
+                    true
+                }
+            }
+        }
+        if (!accepted) return
+        scope.launch {
+            delay(2_400)
+            synchronized(contentToggleFeedbackLock) {
+                if (contentToggleFeedbackGeneration.get() == generation) {
+                    _contentToggleIslandFeedback.value = null
+                }
+            }
+        }
+    }
+
+    internal fun showSettingsToggleFeedback(sectionName: String, enabled: Boolean) {
+        val generation = synchronized(settingsToggleFeedbackLock) {
+            settingsToggleFeedbackGeneration += 1
+            _settingsToggleIslandFeedback.value = SettingsToggleIslandFeedback(sectionName, enabled)
+            settingsToggleFeedbackGeneration
+        }
+        scope.launch {
+            delay(2_400)
+            synchronized(settingsToggleFeedbackLock) {
+                if (settingsToggleFeedbackGeneration == generation) {
+                    _settingsToggleIslandFeedback.value = null
+                }
+            }
+        }
+    }
 
     // ===== 整合包管理 =====
     private val _modpacks = MutableStateFlow<List<ModpackManager.InstalledModpack>>(emptyList())
@@ -875,6 +1015,12 @@ class LauncherViewModel {
         DownloadQueueManager.QueueSummary(0, 0, 0, 0, 0, 0, 0L, 0L)
     )
     val queueSummary: StateFlow<DownloadQueueManager.QueueSummary> = _queueSummary.asStateFlow()
+
+    /** 下载队列实时速率（字节/秒），由队列快照按时间差采样，灵动岛与队列卡片共用。 */
+    private val _downloadSpeedBps = MutableStateFlow(0L)
+    val downloadSpeedBps: StateFlow<Long> = _downloadSpeedBps.asStateFlow()
+    private var lastSpeedSampleNs = 0L
+    private var lastSpeedBytes = 0L
 
     /** 队列监听器初始化标志，避免重复注册 */
     @Volatile private var queueListenerRegistered = false
@@ -933,6 +1079,95 @@ class LauncherViewModel {
     private val _perfHudMetrics = MutableStateFlow(preferences.getPerfHudMetrics())
     val perfHudMetrics: StateFlow<String> = _perfHudMetrics.asStateFlow()
 
+    private val _mioModeOpenAnimationVisible = MutableStateFlow(false)
+    val mioModeOpenAnimationVisible: StateFlow<Boolean> = _mioModeOpenAnimationVisible.asStateFlow()
+    private val mioModeOpenAnimationGeneration = java.util.concurrent.atomic.AtomicLong()
+    private var mioModeOpenAnimationJob: kotlinx.coroutines.Job? = null
+
+    /** 澪模式刚启用时短暂显示灵动岛提示。 */
+    fun showMioModeOpenAnimation() {
+        val generation = mioModeOpenAnimationGeneration.incrementAndGet()
+        mioModeOpenAnimationJob?.cancel()
+        _mioModeOpenAnimationVisible.value = true
+        mioModeOpenAnimationJob = scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            if (mioModeOpenAnimationGeneration.get() == generation) {
+                _mioModeOpenAnimationVisible.value = false
+                mioModeOpenAnimationJob = null
+            }
+        }
+    }
+
+    // ===== 实时性能采样（灵动岛与统计页共享） =====
+    /** 灵动岛显示用的精简性能快照。 */
+    data class PerfSnapshot(
+        val cpuPercent: Int,
+        val memPercent: Int,
+        val heapPercent: Int,
+        val netUpKbS: Double,
+        val netDownKbS: Double,
+    )
+
+    private val _perfSnapshot = MutableStateFlow<PerfSnapshot?>(null)
+    val perfSnapshot: StateFlow<PerfSnapshot?> = _perfSnapshot.asStateFlow()
+
+    /** 是否有实时性能界面订阅；最后一个实例关闭时停止采样并清空快照。 */
+    private val _perfMonitorActive = MutableStateFlow(false)
+    val perfMonitorActive: StateFlow<Boolean> = _perfMonitorActive.asStateFlow()
+
+    @Volatile private var perfRuntime: com.pmcl.core.runtime.RuntimeManager? = null
+    private var perfJob: kotlinx.coroutines.Job? = null
+    // 页面切换动画可能短暂同时组合新旧卡片，共享采样器按订阅者数量管理。
+    private var perfMonitorSubscribers = 0
+
+    /** 打开实时性能界面时调用：启动 1.5s 周期的采样。 */
+    fun startPerfMonitor() {
+        if (perfMonitorSubscribers > 0) {
+            perfMonitorSubscribers++
+            return
+        }
+        val runtime = try {
+            com.pmcl.core.runtime.RuntimeManager()
+        } catch (t: Throwable) {
+            System.err.println("[PerfMonitor] RuntimeManager 初始化失败: ${t.javaClass.name}: ${t.message}")
+            null
+        }
+        if (runtime == null) return
+        perfMonitorSubscribers = 1
+        perfRuntime = runtime
+        _perfMonitorActive.value = true
+        perfJob = scope.launch {
+            while (true) {
+                try {
+                    val net = withContext(kotlinx.coroutines.Dispatchers.IO) { runtime.getNetworkSpeedKbS() }
+                    _perfSnapshot.value = PerfSnapshot(
+                        cpuPercent = (runtime.getCpuLoad() * 100).toInt().coerceIn(0, 100),
+                        memPercent = (runtime.getMemoryLoad() * 100).toInt().coerceIn(0, 100),
+                        heapPercent = (runtime.getJvmHeapLoad() * 100).toInt().coerceIn(0, 100),
+                        netUpKbS = net[0],
+                        netDownKbS = net[1],
+                    )
+                } catch (t: Throwable) {
+                    System.err.println("[PerfMonitor] 采样失败: ${t.javaClass.name}: ${t.message}")
+                    break
+                }
+                kotlinx.coroutines.delay(1500)
+            }
+        }
+    }
+
+    /** 离开实时性能界面时调用：停止采样并清空快照。 */
+    fun stopPerfMonitor() {
+        if (perfMonitorSubscribers == 0) return
+        perfMonitorSubscribers--
+        if (perfMonitorSubscribers > 0) return
+        perfJob?.cancel()
+        perfJob = null
+        perfRuntime = null
+        _perfMonitorActive.value = false
+        _perfSnapshot.value = null
+    }
+
     /** 已分离的终端窗口 id，每个窗口一条独立会话 */
     private val _terminalWindows = MutableStateFlow<List<Int>>(emptyList())
     val terminalWindows: StateFlow<List<Int>> = _terminalWindows.asStateFlow()
@@ -953,25 +1188,49 @@ class LauncherViewModel {
     /** 要提到前台的窗口 id 和一个递增序号；序号变了才触发，重复聚焦同一个窗口也能生效 */
     private val _studioFocus = MutableStateFlow(0 to 0)
     val studioFocus: StateFlow<Pair<Int, Int>> = _studioFocus.asStateFlow()
+    private val _studioAccountPromptVisible = MutableStateFlow(false)
+    val studioAccountPromptVisible: StateFlow<Boolean> = _studioAccountPromptVisible.asStateFlow()
+
+    private fun requireGenuineAccountForStudio(): Boolean {
+        if (_account.value?.isGenuine == true) return true
+        _studioAccountPromptVisible.value = true
+        return false
+    }
+
+    fun dismissStudioAccountPrompt() {
+        _studioAccountPromptVisible.value = false
+    }
+
+    fun openStudioAccountLogin() {
+        dismissStudioAccountPrompt()
+        requestSecondaryNav("accounts", "list")
+    }
 
     /** 主界面入口：已有窗口就把最近打开的那个提到前台，否则新开一个 */
     fun openStudio() {
+        if (!requireGenuineAccountForStudio()) return
         val last = _studioWindows.value.lastOrNull()
         if (last != null) focusStudio(last) else newStudioWindow()
     }
 
-    fun newStudioWindow(): Int {
+    fun newStudioWindow(): Int? {
+        if (!requireGenuineAccountForStudio()) return null
         val id = studioWindowSeq.incrementAndGet()
         _studioWindows.update { it + id }
         return id
     }
 
     fun focusStudio(id: Int) {
+        if (!requireGenuineAccountForStudio()) return
         _studioFocus.update { id to it.second + 1 }
     }
 
     fun closeStudio(id: Int) {
         _studioWindows.update { ids -> ids.filter { it != id } }
+    }
+
+    fun closeAllStudioWindows() {
+        _studioWindows.value = emptyList()
     }
 
     private val _musicOverlayVisible = MutableStateFlow(false)
@@ -1659,7 +1918,8 @@ class LauncherViewModel {
     }
 
     /** 启动准备互斥：防双击并行构建两套 profile；进程已启动后释放以允许多开 */
-    @PublishedApi internal val launchPreparing = java.util.concurrent.atomic.AtomicBoolean(false)
+    @PublishedApi internal val launchPreparing = MutableStateFlow(false)
+    internal val isLaunchPreparing = launchPreparing.asStateFlow()
 
     /**
      * Companion 宿主占用启动槽（认领中或进程存活）。
@@ -2200,6 +2460,7 @@ class LauncherViewModel {
             }
         )
         syncConnectXConfig()
+        initFriendMessageNotifications()
         scope.launch {
             while (true) {
                 delay(15_000)
@@ -3118,12 +3379,47 @@ class LauncherViewModel {
         val views = tasks.map { it.toSnapshot() }
         _queueTasks.value = views
         _queueSummary.value = summarizeSnapshots(views)
+        sampleDownloadSpeed(views)
         val modLanded = views.any { snap ->
             snap.type == DownloadQueueManager.TaskType.MOD_DOWNLOAD
                 && snap.status == DownloadQueueManager.TaskStatus.DONE
                 && previous.none { it.id == snap.id && it.status == DownloadQueueManager.TaskStatus.DONE }
         }
         if (modLanded) refreshInstalledMods()
+    }
+
+    /**
+     * 按队列快照的累计字节数差分计算实时速率。队列无活动任务时归零。
+     * 采样间隔低于 200ms 时跳过，避免监听器高频回调导致的速度抖动。
+     */
+    private fun sampleDownloadSpeed(views: List<QueueTaskSnapshot>) {
+        val running = views.filter { it.status == DownloadQueueManager.TaskStatus.RUNNING }
+        val now = System.nanoTime()
+        if (running.isEmpty()) {
+            lastSpeedSampleNs = 0L
+            lastSpeedBytes = 0L
+            if (_downloadSpeedBps.value != 0L) _downloadSpeedBps.value = 0L
+            return
+        }
+        val bytes = running.sumOf { it.completedBytes.coerceAtLeast(0L) }
+        if (lastSpeedSampleNs == 0L) {
+            lastSpeedSampleNs = now
+            lastSpeedBytes = bytes
+            return
+        }
+        val elapsedNs = now - lastSpeedSampleNs
+        if (elapsedNs < 200_000_000L) return
+        val delta = (bytes - lastSpeedBytes).coerceAtLeast(0L)
+        val instant = delta * 1_000_000_000L / elapsedNs
+        // 指数平滑，避免单次回调字节跳变让数字剧烈抖动
+        val smoothed = if (_downloadSpeedBps.value == 0L) {
+            instant
+        } else {
+            (_downloadSpeedBps.value * 0.4 + instant * 0.6).toLong()
+        }
+        _downloadSpeedBps.value = smoothed
+        lastSpeedSampleNs = now
+        lastSpeedBytes = bytes
     }
 
     /** 提交版本安装到队列 */
@@ -3529,7 +3825,7 @@ class LauncherViewModel {
                     null,
                     kernelId.ifEmpty { null }
                 ) { onGameProcessStarted() }
-                launchPreparing.set(false)
+                launchPreparing.value = false
                 val exitCode = awaitCancellableFuture(future)
                 if (exitCode == com.pmcl.core.launch.LaunchManager.EXIT_DETACHED) {
                     return@launch
@@ -3614,7 +3910,7 @@ class LauncherViewModel {
                 _status.value = I18n.t("status.launch_failed", errMsg)
                 appendGameLog("[错误] $errMsg")
             } finally {
-                launchPreparing.set(false)
+                launchPreparing.value = false
                 _instanceLaunching.value = null
                 if (timeTracked) {
                     core.playTimeTracker().recordEnd(versionId)

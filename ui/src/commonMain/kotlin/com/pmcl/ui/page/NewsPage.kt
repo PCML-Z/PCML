@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.foundation.background
@@ -140,7 +141,7 @@ private fun NewsPageContent(vm: LauncherViewModel) {
         return
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(horizontal = 28.dp, vertical = 12.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,

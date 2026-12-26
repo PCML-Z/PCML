@@ -14,6 +14,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AuthServiceTest {
 
     @Test
+    void microsoftAvatarUsesMinecraftAvatarServiceWithCompactUuid() {
+        Account account = new Account(
+                "Notch", "069a79f4-44e9-4726-a5be-fca90e38aaf5", "token",
+                Account.AccountType.MICROSOFT
+        );
+
+        assertEquals(
+                "https://mc-heads.net/avatar/069a79f444e94726a5befca90e38aaf5/64",
+                account.getAvatarUrl()
+        );
+        assertEquals(2, account.getAvatarUrls().length);
+        assertEquals(
+                "https://minotar.net/avatar/069a79f444e94726a5befca90e38aaf5/64",
+                account.getAvatarUrls()[1]
+        );
+    }
+
+    @Test
     void sameAccessTokenIsNotReusedAfter401() {
         long future = System.currentTimeMillis() + 3_600_000L;
         Account caller = ms("A2", "rt", future);

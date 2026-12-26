@@ -1,6 +1,10 @@
 package com.pmcl.ui.page
 import com.pmcl.ui.widget.PmclLazyColumn
+import com.pmcl.ui.widget.islandPageClearance
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.multiplayer.ServerPinger
-import com.pmcl.ui.animation.TypewriterTitle
+import com.pmcl.ui.animation.AnimatedPageSwitch
+import com.pmcl.ui.animation.IslandPage
+import com.pmcl.ui.animation.LauncherIslandTitle
+import com.pmcl.ui.animation.LocalPageTitleProvided
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.theme.cardSlot
 import com.pmcl.ui.theme.cardSlotColors
@@ -91,9 +98,9 @@ fun ServersPage(vm: LauncherViewModel, sectionId: String = "list") {
     val servers by vm.favoriteServers.collectAsState()
     val statuses by vm.serverStatuses.collectAsState()
     val pinging by vm.pingingServers.collectAsState()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var editIndex by remember { mutableStateOf<Int?>(null) }
-    var deleteIndex by remember { mutableStateOf<Int?>(null) }
+    var showAddDialog by remember(section, restricted) { mutableStateOf(false) }
+    var editIndex by remember(section, restricted) { mutableStateOf<Int?>(null) }
+    var deleteIndex by remember(section, restricted) { mutableStateOf<Int?>(null) }
     val sectionTitleKey = when (section) {
         "local" -> "servers.section.local"
         "realms" -> "servers.section.realms"
@@ -101,28 +108,38 @@ fun ServersPage(vm: LauncherViewModel, sectionId: String = "list") {
         else -> "servers.title"
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TypewriterTitle(I18n.t(sectionTitleKey), modifier = Modifier.weight(1f))
-            if (section == "list" && !restricted) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (!LocalPageTitleProvided.current) {
+                    LauncherIslandTitle(I18n.t(sectionTitleKey), page = IslandPage.Servers)
+                }
+            }
+            val showListActions = section == "list" && !restricted
+            AnimatedVisibility(visible = showListActions, enter = fadeIn(), exit = fadeOut()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { vm.pingAllServersFull() },
-                    enabled = servers.isNotEmpty()
+                    enabled = showListActions && servers.isNotEmpty()
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = I18n.t("servers.refresh_all"))
                 }
-                Button(onClick = { showAddDialog = true }) {
+                Button(onClick = { showAddDialog = true }, enabled = showListActions) {
                     Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(I18n.t("servers.add"))
                 }
+                }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        AnimatedPageSwitch(section, modifier = Modifier.weight(1f).fillMaxWidth()) { visibleSection ->
+        Column(Modifier.fillMaxSize()) {
         // 受限且停留在服务器列表：用大字提示替换列表。本地开服和 OPanel 仍可从二级侧栏进入。
-        if (!(restricted && section == "list")) {
+        if (!(restricted && visibleSection == "list")) {
             Text(
-                if (section == "opanel") I18n.t("servers.opanel.hint")
-                else if (section == "local") I18n.t("servers.local.hint")
+                if (visibleSection == "opanel") I18n.t("servers.opanel.hint")
+                else if (visibleSection == "local") I18n.t("servers.local.hint")
                 else I18n.t("servers.hint"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline
@@ -130,7 +147,7 @@ fun ServersPage(vm: LauncherViewModel, sectionId: String = "list") {
             Spacer(Modifier.height(10.dp))
         }
 
-        if (restricted && section == "list") {
+        if (restricted && visibleSection == "list") {
             // 像下载界面一样：大字居中提示，主页面不提供服务器连接服务
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
@@ -145,11 +162,11 @@ fun ServersPage(vm: LauncherViewModel, sectionId: String = "list") {
                     )
                 }
             }
-        } else if (section == "local") {
+        } else if (visibleSection == "local") {
             LocalServerSection(vm, Modifier.weight(1f))
-        } else if (section == "realms") {
+        } else if (visibleSection == "realms") {
             RealmsSection(vm, Modifier.weight(1f))
-        } else if (section == "opanel") {
+        } else if (visibleSection == "opanel") {
             OPanelManagePage(vm, Modifier.weight(1f))
         } else if (servers.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -193,6 +210,8 @@ fun ServersPage(vm: LauncherViewModel, sectionId: String = "list") {
                     )
                 }
             }
+        }
+        }
         }
     }
 

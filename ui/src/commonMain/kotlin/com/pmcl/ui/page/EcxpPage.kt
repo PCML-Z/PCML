@@ -1,8 +1,11 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -33,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +65,7 @@ import com.pmcl.core.ecxp.EcxpAppManager
 import com.pmcl.core.ecxp.EcxpException
 import com.pmcl.core.ecxp.EcxpManifest
 import com.pmcl.core.i18n.I18n
+import com.pmcl.ui.animation.InlinePageTitle
 import com.pmcl.ui.animation.MotionTokens
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.theme.PmclCard
@@ -91,6 +98,7 @@ fun EcxpPage(vm: LauncherViewModel) {
     var tick by remember { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<Pair<Path, EcxpManifest>?>(null) }
     var removing by remember { mutableStateOf<EcxpManifest?>(null) }
+    var aboutOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(manager) {
         val listener = Runnable { tick++ }
@@ -140,79 +148,165 @@ fun EcxpPage(vm: LauncherViewModel) {
         I18n.t(if (fresh) "ecxp.opened" else "ecxp.focused", app.manifest.name)
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ECXP", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Button(
-                enabled = !busy,
-                onClick = { pickPackage(::inspect) },
-                shape = RectangleShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(I18n.t("ecxp.install"))
-            }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(
-                enabled = !busy,
-                onClick = {
-                    val chooser = JFileChooser()
-                    chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-                    chooser.dialogTitle = I18n.t("ecxp.install_dir")
-                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                        chooser.selectedFile?.toPath()?.let(::inspect)
+    Column(
+        Modifier.fillMaxSize().islandPageClearance().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        PmclCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        color = colors.primaryContainer,
+                        shape = RoundedCornerShape(15.dp),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            PmclIcons.Ecxp,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.padding(11.dp)
+                        )
                     }
-                },
-                shape = RectangleShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(I18n.t("ecxp.install_dir"))
-            }
-            IconButton(onClick = {
-                runCatching {
-                    Files.createDirectories(manager.appsRoot())
-                    Desktop.getDesktop().open(manager.appsRoot().toFile())
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        InlinePageTitle("ECXP")
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            I18n.t("ecxp.subtitle"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(
+                            onClick = { aboutOpen = true },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(
+                                I18n.t("ecxp.about_button"),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    Surface(
+                        color = colors.surfaceVariant.copy(alpha = 0.72f),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            "${apps.size}  ${I18n.t("ecxp.tile_installed")}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
                 }
-            }) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = I18n.t("ecxp.open_folder"))
-            }
-            IconButton(onClick = { work { manager.refreshRuntime(); null } }) {
-                Icon(Icons.Filled.Refresh, contentDescription = I18n.t("common.refresh"))
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        enabled = !busy,
+                        onClick = { pickPackage(::inspect) },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(I18n.t("ecxp.install"))
+                    }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            val chooser = JFileChooser()
+                            chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+                            chooser.dialogTitle = I18n.t("ecxp.install_dir")
+                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                chooser.selectedFile?.toPath()?.let(::inspect)
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(I18n.t("ecxp.install_dir"))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = {
+                            runCatching {
+                                Files.createDirectories(manager.appsRoot())
+                                Desktop.getDesktop().open(manager.appsRoot().toFile())
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Filled.FolderOpen, contentDescription = I18n.t("ecxp.open_folder"))
+                    }
+                    IconButton(
+                        enabled = !busy,
+                        onClick = { work { manager.refreshRuntime(); null } }
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = I18n.t("common.refresh"))
+                    }
+                }
             }
         }
-        Text(
-            I18n.t("ecxp.subtitle"),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.outline
-        )
-        Spacer(Modifier.height(8.dp))
         RuntimeLine(runtime, onDownload = {
             vm.enqueueEcxpDotnet(DOTNET_MAJOR)
             message = I18n.t("ecxp.dotnet_queued", DOTNET_MAJOR.toString())
         })
         if (message != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(message.orEmpty(), style = MaterialTheme.typography.bodySmall, color = colors.primary)
+            Surface(
+                color = colors.secondaryContainer.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    message.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
         }
-        Spacer(Modifier.height(10.dp))
 
         if (apps.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                    Icon(PmclIcons.Ecxp, contentDescription = null, modifier = Modifier.size(40.dp), tint = colors.outline)
-                    Spacer(Modifier.height(12.dp))
-                    Text(I18n.t("ecxp.empty"), style = MaterialTheme.typography.bodyMedium, color = colors.outline)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        I18n.t("ecxp.empty_hint"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.outline,
-                        textAlign = TextAlign.Center
-                    )
+                PmclCard(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 34.dp)
+                    ) {
+                        Surface(
+                            color = colors.primaryContainer.copy(alpha = 0.7f),
+                            shape = CircleShape,
+                            modifier = Modifier.size(64.dp)
+                        ) {
+                            Icon(
+                                PmclIcons.Ecxp,
+                                contentDescription = null,
+                                modifier = Modifier.padding(16.dp),
+                                tint = colors.primary
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text(I18n.t("ecxp.empty"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            I18n.t("ecxp.empty_hint"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         } else {
@@ -248,6 +342,71 @@ fun EcxpPage(vm: LauncherViewModel) {
                 }
             }
         }
+    }
+
+    if (aboutOpen) {
+        AlertDialog(
+            onDismissRequest = { aboutOpen = false },
+            title = { Text(I18n.t("ecxp.about_title")) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        I18n.t("ecxp.about_body"),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        I18n.t("ecxp.about_developer_note"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                    HorizontalDivider()
+                    Text(
+                        I18n.t("ecxp.about_developers"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (apps.isEmpty()) {
+                        Text(
+                            I18n.t("ecxp.about_no_apps"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    } else {
+                        apps.forEach { app ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    app.manifest.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    app.manifest.author.ifBlank { I18n.t("ecxp.about_author_missing") },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { aboutOpen = false }) {
+                    Text(I18n.t("ecxp.about_close"))
+                }
+            }
+        )
     }
 
     pending?.let { (path, manifest) ->
@@ -296,18 +455,35 @@ private fun RuntimeLine(runtime: DotnetRuntime?, onDownload: () -> Unit) {
         runtime.versions().isEmpty() -> I18n.t("ecxp.runtime_none")
         else -> I18n.t("ecxp.runtime_found", runtime.versions().joinToString(", "))
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).background(dot))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.outline,
-            modifier = Modifier.weight(1f)
-        )
-        if (missing) {
-            TextButton(onClick = onDownload) {
-                Text(I18n.t("ecxp.get_dotnet"))
+    PmclCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    ".NET Runtime",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (missing) {
+                Button(onClick = onDownload) {
+                    Text(I18n.t("ecxp.get_dotnet"))
+                }
             }
         }
     }
@@ -330,24 +506,42 @@ private fun AppCard(
     val missingRuntime = m.needsDotnetHost() && runtime != null && !runtime.hasMajor(m.frameworkMajor())
     PmclCard(
         modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
         onClick = { if (!busy) onOpen() },
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app)
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            m.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         if (app.running) {
                             Spacer(Modifier.width(8.dp))
-                            Text(I18n.t("ecxp.running"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                            Surface(
+                                color = colors.primaryContainer,
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    I18n.t("ecxp.running"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         listOf(m.version, ".NET " + m.frameworkMajor(), m.author).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.outline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -368,9 +562,9 @@ private fun AppCard(
                 }
             }
             if (m.description.isNotBlank() || missingRuntime) {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                Spacer(Modifier.height(10.dp))
             }
             if (m.description.isNotBlank()) {
                 Text(m.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -389,7 +583,10 @@ private fun AppCard(
 private fun AppIcon(app: EcxpAppManager.Installed) {
     val colors = MaterialTheme.colorScheme
     val bitmap by produceIcon(app.icon)
-    Box(Modifier.size(40.dp).clip(RectangleShape).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
         val image = bitmap
         if (image != null) {
             Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

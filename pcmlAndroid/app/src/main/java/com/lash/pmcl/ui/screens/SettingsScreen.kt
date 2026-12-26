@@ -113,15 +113,6 @@ fun SettingsScreen(
         }.getOrElse { 2048 }
     }
 
-    val systemInfo = remember {
-        buildString {
-            append("设备: ${Build.MANUFACTURER} ${Build.MODEL}\n")
-            append("系统: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
-            append("架构: ${Build.SUPPORTED_ABIS.joinToString()}")
-        }
-    }
-    val workDir = remember { "${context.filesDir.absolutePath}/pmcl" }
-
     // JVM 相关状态上提，供内存卡 / JVM 卡 / 启动预设卡共享
     var minMem by remember { mutableStateOf(preferences.getMinMemoryMb().toString()) }
     var maxMem by remember { mutableStateOf(preferences.getMaxMemoryMb().toString()) }
@@ -204,9 +195,6 @@ fun SettingsScreen(
 
             item { SectionHeader("网络配置") }
             item { NetworkConfigCard(preferences, downloadManager, onApplyNetwork, onTestProxy) }
-
-            item { SectionHeader("系统信息") }
-            item { SystemInfoCard(systemInfo, workDir) }
 
             item { SectionHeader("GitHub Release 同步") }
             item { GithubSyncCard(preferences) }
@@ -951,19 +939,7 @@ private fun NetworkConfigCard(
     }
 }
 
-// ==================== 9. 系统信息 ====================
-@Composable
-private fun SystemInfoCard(systemInfo: String, workDir: String) {
-    SettingsCard {
-        Text("系统信息", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        Text(systemInfo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-        Spacer(Modifier.height(8.dp))
-        Text("工作目录: $workDir", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-    }
-}
-
-// ==================== 10. GitHub Release 同步 ====================
+// ==================== 9. GitHub Release 同步 ====================
 @Composable
 private fun GithubSyncCard(preferences: Preferences) {
     var syncEnabled by remember { mutableStateOf(preferences.isGithubSyncEnabled()) }
@@ -1010,7 +986,7 @@ private fun GithubSyncCard(preferences: Preferences) {
     }
 }
 
-// ==================== 12. 关于 ====================
+// ==================== 10. 关于 ====================
 @Composable
 private fun AboutCard(appVersion: String) {
     val context = LocalContext.current

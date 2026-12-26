@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
-
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -104,7 +104,7 @@ fun DownloadPage(vm: LauncherViewModel) {
         )
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         TypewriterTitle(I18n.t("download.page_title"))
         Spacer(Modifier.height(16.dp))
 

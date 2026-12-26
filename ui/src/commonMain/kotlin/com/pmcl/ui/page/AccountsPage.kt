@@ -138,9 +138,9 @@ fun AccountsPage(vm: LauncherViewModel, sectionId: String = "list") {
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         // 头像
-                        val avatarUrl = acc.getAvatarUrl() ?: ""
-                        if (avatarUrl.isNotEmpty()) {
-                            SkinImage(avatarUrl, 64)
+                        val avatarUrls = acc.avatarUrls.toList()
+                        if (avatarUrls.isNotEmpty()) {
+                            SkinImage(avatarUrls, 64)
                         } else {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -628,9 +628,9 @@ private fun AccountRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 头像
-            val avatarUrl = acc.getAvatarUrl() ?: ""
-            if (avatarUrl.isNotEmpty()) {
-                SkinImage(avatarUrl, 36)
+            val avatarUrls = acc.avatarUrls.toList()
+            if (avatarUrls.isNotEmpty()) {
+                SkinImage(avatarUrls, 36)
             } else {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -685,24 +685,38 @@ private val skinImageCache = com.pmcl.ui.util.LruImageCache()
 
 /** 异步加载皮肤图片，带内存缓存 */
 @Composable
-private fun SkinImage(url: String, sizePx: Int) {
-    var image by remember(url) { mutableStateOf<ImageBitmap?>(skinImageCache.get(url)) }
-    LaunchedEffect(url) {
-        if (url.isEmpty()) { image = null; return@LaunchedEffect }
-        if (skinImageCache.isKnownFailed(url)) { image = null; return@LaunchedEffect }
-        val existing = skinImageCache.get(url)
-        if (existing != null) { image = existing; return@LaunchedEffect }
-        withContext(Dispatchers.IO) {
-            try {
-                if (url.isNullOrBlank()) return@withContext
-                val bytes = com.pmcl.ui.util.SafeUrlFetcher.fetchBytes(url, allowPrivateLan = false)
-                val bmp = decodeSampledBitmap(bytes, 128) ?: throw IllegalStateException("decode failed")
-                skinImageCache.put(url, bmp)
-                image = bmp
-            } catch (_: Throwable) {
-                skinImageCache.markFailed(url)
-                image = null
+private fun SkinImage(url: String, sizePx: Int) = SkinImage(listOf(url), sizePx)
+
+@Composable
+private fun SkinImage(urls: List<String>, sizePx: Int) {
+    val cacheKey = remember(urls) { urls.joinToString("|") }
+    var image by remember(cacheKey) {
+        mutableStateOf(urls.firstNotNullOfOrNull(skinImageCache::get))
+    }
+    LaunchedEffect(cacheKey) {
+        if (urls.isEmpty()) { image = null; return@LaunchedEffect }
+        image = withContext(Dispatchers.IO) {
+            var lastError: Exception? = null
+            for (url in urls) {
+                skinImageCache.get(url)?.let { return@withContext it }
+                if (skinImageCache.isKnownFailed(url)) continue
+                try {
+                    val bytes = com.pmcl.ui.util.SafeUrlFetcher.fetchBytes(url, allowPrivateLan = false)
+                    val bitmap = decodeSampledBitmap(bytes, 128)
+                        ?: throw java.io.IOException("Avatar image decode failed")
+                    skinImageCache.put(url, bitmap)
+                    return@withContext bitmap
+                } catch (e: Exception) {
+                    skinImageCache.markFailed(url)
+                    lastError = e
+                }
             }
+            if (lastError != null) {
+                System.err.println(
+                    "[AccountAvatar] All ${urls.size} avatar sources failed: ${lastError?.javaClass?.simpleName}"
+                )
+            }
+            null
         }
     }
     if (image != null) {

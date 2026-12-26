@@ -3,6 +3,7 @@ package com.pmcl.core.update;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.pmcl.core.LauncherBuildInfo;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,7 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -49,7 +52,12 @@ public final class AppResourceCheck {
     }
 
     public static Report check(Path home, Path appDir) throws IOException {
+        return check(home, appDir, LauncherBuildInfo.load().binaryVersion());
+    }
+
+    static Report check(Path home, Path appDir, String appVersion) throws IOException {
         if (appDir == null || !Files.isDirectory(appDir)) return Report.skipped();
+        String version = appVersion == null ? "" : appVersion.trim();
         Path installed = installedManifest(home);
         if (Files.isRegularFile(installed)) {
             HotUpdateManifest manifest;
@@ -60,6 +68,12 @@ public final class AppResourceCheck {
             }
             List<String> broken = mismatches(appDir, manifest.filesFor(HotUpdateManifest.Host.current()));
             if (broken.isEmpty()) return Report.ok();
+            // 用户后来又用完整安装包覆盖了旧的热更新。清单比当前程序旧时，不能按旧清单把新安装修回去。
+            if (fullInstallSupersedes(appDir, version, manifest.version())) {
+                Files.deleteIfExists(installed);
+                rememberBaseline(home, appDir, version);
+                return Report.ok();
+            }
             List<String> restorable = backupMatches(home, appDir, manifest, broken);
             if (restorable.size() == broken.size()) {
                 return new Report(Status.RESTORE, manifest.version(), summarize(broken), manifest, broken);
@@ -72,14 +86,24 @@ public final class AppResourceCheck {
             if (captured.isEmpty()) {
                 return new Report(Status.BROKEN, "baseline", "app 目录是空的", null, List.of());
             }
-            writeBaseline(baselineFile, captured);
+            writeBaseline(baselineFile, captured, version);
             return Report.ok();
         }
-        List<HotUpdateManifest.FileEntry> expected = readBaseline(baselineFile);
-        List<String> broken = mismatches(appDir, expected);
-        if (broken.isEmpty()) return Report.ok();
-        if (backupMatches(home, appDir, expected, broken).size() == broken.size()) {
+        Baseline baseline = readBaseline(baselineFile);
+        List<String> broken = mismatches(appDir, baseline.files);
+        if (broken.isEmpty()) {
+            if (baseline.version.isBlank() && !version.isBlank()) {
+                writeBaseline(baselineFile, baseline.files, version);
+            }
+            return Report.ok();
+        }
+        if (backupMatches(home, appDir, baseline.files, broken).size() == broken.size()) {
             return new Report(Status.RESTORE, "baseline", summarize(broken), null, broken);
+        }
+        // 从 GitHub 重新安装会换掉一批带内容后缀的 jar。旧基线对不上，不代表这次安装缺文件。
+        if (baselineSuperseded(appDir, baseline, version)) {
+            rememberBaseline(home, appDir, version);
+            return Report.ok();
         }
         return new Report(Status.BROKEN, "baseline", summarize(broken), null, broken);
     }
@@ -194,9 +218,102 @@ public final class AppResourceCheck {
         return files;
     }
 
-    private static void writeBaseline(Path file, List<HotUpdateManifest.FileEntry> files) throws IOException {
+    private static void rememberBaseline(Path home, Path appDir, String version) throws IOException {
+        List<HotUpdateManifest.FileEntry> captured = capture(appDir);
+        if (captured.isEmpty()) {
+            throw new IOException("app 目录是空的");
+        }
+        writeBaseline(baselinePath(home), captured, version);
+    }
+
+    /**
+     * 完整安装包换掉了上一份记录。
+     * 版本变了，或者基线里的文件名已经不在当前目录里，并且启动配置列出的 jar 都能打开。
+     * 文件名没变、只是内容坏了，仍按损坏处理。
+     */
+    private static boolean baselineSuperseded(Path appDir, Baseline baseline, String appVersion) throws IOException {
+        if (!classpathComplete(appDir)) return false;
+        if (!baseline.version.isBlank() && !appVersion.isBlank()
+                && !comparable(baseline.version).equals(comparable(appVersion))) {
+            return true;
+        }
+        return !pathSet(baseline.files).equals(currentPaths(appDir));
+    }
+
+    private static boolean fullInstallSupersedes(Path appDir, String appVersion, String manifestVersion)
+            throws IOException {
+        if (appVersion.isBlank() || manifestVersion == null || manifestVersion.isBlank()) return false;
+        if (!UpdateVersions.isNewer(appVersion, manifestVersion)) return false;
+        return classpathComplete(appDir);
+    }
+
+    private static boolean classpathComplete(Path appDir) throws IOException {
+        Path cfg = cfgFile(appDir);
+        if (cfg == null) {
+            List<HotUpdateManifest.FileEntry> captured = capture(appDir);
+            return !captured.isEmpty();
+        }
+        boolean sawJar = false;
+        for (String line : Files.readAllLines(cfg, StandardCharsets.UTF_8)) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("app.classpath=")) continue;
+            String raw = trimmed.substring("app.classpath=".length()).trim();
+            String name = raw;
+            int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+            if (slash >= 0) name = name.substring(slash + 1);
+            if (name.isBlank() || name.contains("..")) return false;
+            Path jar = appDir.resolve(name);
+            if (!Files.isRegularFile(jar) || Files.isSymbolicLink(jar) || !FileDigest.contentLooksValid(jar)) {
+                return false;
+            }
+            sawJar = true;
+        }
+        return sawJar;
+    }
+
+    private static Path cfgFile(Path appDir) throws IOException {
+        try (Stream<Path> list = Files.list(appDir)) {
+            return list.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".cfg"))
+                    .sorted()
+                    .findFirst()
+                    .orElse(null);
+        }
+    }
+
+    private static Set<String> pathSet(List<HotUpdateManifest.FileEntry> files) {
+        Set<String> paths = new HashSet<>();
+        for (HotUpdateManifest.FileEntry file : files) paths.add(file.path());
+        return paths;
+    }
+
+    private static Set<String> currentPaths(Path appDir) throws IOException {
+        Set<String> paths = new HashSet<>();
+        for (HotUpdateManifest.FileEntry file : capture(appDir)) paths.add(file.path());
+        return paths;
+    }
+
+    private static String comparable(String version) {
+        int plus = version.indexOf('+');
+        String head = plus >= 0 ? version.substring(0, plus) : version;
+        return head.trim();
+    }
+
+    private static final class Baseline {
+        final String version;
+        final List<HotUpdateManifest.FileEntry> files;
+
+        Baseline(String version, List<HotUpdateManifest.FileEntry> files) {
+            this.version = version;
+            this.files = files;
+        }
+    }
+
+    private static void writeBaseline(Path file, List<HotUpdateManifest.FileEntry> files, String version)
+            throws IOException {
         JsonObject o = new JsonObject();
         o.addProperty("source", "baseline");
+        if (version != null && !version.isBlank()) o.addProperty("version", version);
         JsonArray array = new JsonArray();
         for (HotUpdateManifest.FileEntry entry : files) {
             JsonObject item = new JsonObject();
@@ -209,11 +326,13 @@ public final class AppResourceCheck {
         com.pmcl.core.util.FileUtils.atomicWriteString(file, o.toString());
     }
 
-    private static List<HotUpdateManifest.FileEntry> readBaseline(Path file) throws IOException {
+    private static Baseline readBaseline(Path file) throws IOException {
         JsonObject o = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
         if (!o.has("files") || !o.get("files").isJsonArray()) {
             throw new IOException("本地基线无效");
         }
+        String version = o.has("version") && !o.get("version").isJsonNull()
+                ? o.get("version").getAsString().trim() : "";
         List<HotUpdateManifest.FileEntry> files = new ArrayList<>();
         for (var el : o.getAsJsonArray("files")) {
             JsonObject item = el.getAsJsonObject();
@@ -225,7 +344,7 @@ public final class AppResourceCheck {
                     item.get("size").getAsLong(),
                     "", "", ""));
         }
-        return files;
+        return new Baseline(version, files);
     }
 
     private static String summarize(List<String> paths) {

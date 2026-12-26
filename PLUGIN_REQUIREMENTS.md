@@ -148,7 +148,7 @@ PMCL 插件有**两份描述符**，用途不同：
 | `plugin.version` | SemVer `X.Y.Z` 或 `X.Y.Z-pre` |
 | `plugin.author` | 1–64 字符，非空 |
 | `plugin.description` | 1–256 字符，非空 |
-| `plugin.api-version` | `1.0` – `1.8` |
+| `plugin.api-version` | `1.0` – `1.9` |
 | `plugin.main-class` | 合法 Java 全限定名（至少 2 段，如 `com.example.MyPlugin`） |
 | `plugin.dependencies` | 可选，逗号分隔的插件 ID |
 | `plugin.website` | 可选，`http(s)://`，≤ 512 字符 |
@@ -182,7 +182,7 @@ plugin.license=MIT
 - **Version**：`MAJOR.MINOR.PATCH`，可带预发布 `-id`（如 `1.0.0-beta.1`）；**不支持** `+build` 元数据。
 - **Main-Class**：合法 Java FQN，至少 `包.类` 两段，每段以字母/下划线开头。
 - **Description**：≤ **256** 字符（超长直接校验失败）。
-- **API-Version**：必须在 `1.0`–`1.8` 集合内。
+- **API-Version**：必须在 `1.0`–`1.9` 集合内。
 - **外部运行时字段**（v1.7+，见第 9 节）在 `external-runtime` / `embed` 设置时有各自的附加约束。
 
 ---
@@ -296,6 +296,11 @@ public class MyPlugin implements PmclPlugin {
   `registerMenuAction` 注册的动作同时进入宿主**命令面板**（主窗口 `Cmd/Ctrl+K` 唤起）；
   v1.8+ 可用五参重载 `registerMenuAction(id, title, description, keywords, handler)`
   附加搜索关键词（不区分大小写，宿主会 trim、去空并限制 ≤16 项 / 每项 ≤32 字符）
+- v1.9+ 可调用 `context.ui().showIslandStatus(id, title, detail, durationMs, progress)`
+  在灵动岛旁显示插件独立胶囊；不会覆盖页面标题或系统活动。重复使用同一 `id` 会更新该胶囊，
+  显示时长须为 1,000–60,000 毫秒，到时自动收起；标题最多 80 字符，详情最多 160 字符，
+  可选进度为 `0.0..1.0`。
+  示例：`context.ui().showIslandStatus("scan", "索引完成", "已检查 24 个项目", 5_000, 1.0)`
 - `registerLaunchHook(hook)` —— 游戏启动前后钩子
 - `registerUrlRewriteHook(hook)` —— URL 重写钩子（需 `NETWORK` 权限）
 - `registerThemePack(pack)` —— 注册主题包
@@ -397,7 +402,7 @@ public class MyPlugin implements PmclPlugin {
 | 加载报签名错误 | `.ppk` 未签名或部分 entry 未签名 | `jarsigner` 完整签名关键 entry |
 | 报签名者不被信任 | 签名证书指纹不在信任列表 | 用受信任 keystore 重签，或加入 `trusted-signers.txt` |
 | `validate()` 抛异常 | ID/版本/描述/主类不符格式（如 description > 256）| 按第 4 节修正 |
-| `plugin.api-version` 不支持 | 版本不在 `1.0`–`1.8` | 修正 api-version |
+| `plugin.api-version` 不支持 | 版本不在 `1.0`–`1.9` | 修正 api-version |
 | `embed=web` 但无 `external-runtime` | web 嵌入必须依赖外部运行时 | 补 `external-runtime` + `external-entry` |
 | `embed=web`/`window` 但无 `external-entry` | 嵌入模式必须有入口 | 补 `external-entry` |
 | 普通 JVM 插件无 `main="true"` 的 Kotlin 源 | 源码声明校验失败 | `<sources>` 至少含一个 `main="true"` |
@@ -483,6 +488,7 @@ disablePlugin(id)
       customCommands / customPages / customSettingsSections
       customMenuActions / customStatusBarActions / customHomeCards
       customThemePacks / navBadges / hiddenBuiltinNav
+      islandStatuses
       eventListeners (Tracked) / launchHooks (Tracked) / urlRewriteHooks
       pluginStrings / scheduledTasks
   → shutdownPluginThreads    ThreadGroup.interrupt → join 限时 → forceStop 残留线程

@@ -350,7 +350,7 @@ public final class DevProjects {
                 + "plugin.version=1.0.0\n"
                 + "plugin.author=" + prop(author()) + "\n"
                 + "plugin.description=PMCL plugin.\n"
-                + "plugin.api-version=1.8\n"
+                + "plugin.api-version=1.9\n"
                 + "plugin.main-class=" + main + "\n"
                 + "plugin.license=MIT\n";
         write(dest.resolve("src/main/resources/META-INF/pmcl-plugin.properties"), props);

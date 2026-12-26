@@ -8,6 +8,7 @@ import com.pmcl.music.source.BilibiliWbiSigner;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import okhttp3.HttpUrl;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class LyricsProvider {
 
+    private static final String LRCLIB_API = "https://lrclib.net";
     private static final String USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -54,6 +56,74 @@ public final class LyricsProvider {
         } catch (Exception e) {
             System.err.println("[Lyrics] fetch failed: " + e.getMessage());
         }
+        return Collections.emptyList();
+    }
+
+    /**
+     * 根据曲名、作者和时长自动匹配 LRCLIB 歌词。
+     * 优先精确查询；精确查询无结果时再走搜索接口，避免仅依赖单一格式。
+     */
+    public List<LyricsLine> fetchLRCLib(String title, String artist, long durationMs) {
+        try {
+            if (title == null || title.isBlank()) return Collections.emptyList();
+            String trackName = cleanMatchTitle(title);
+            if (trackName.isEmpty()) return Collections.emptyList();
+            String artistName = artist == null ? "" : artist.trim();
+
+            HttpUrl getUrl = HttpUrl.parse(LRCLIB_API + "/api/get");
+            if (getUrl == null) return Collections.emptyList();
+            HttpUrl.Builder getBuilder = getUrl.newBuilder()
+                    .addQueryParameter("track_name", trackName);
+            if (!artistName.isBlank()) getBuilder.addQueryParameter("artist_name", artistName);
+            if (durationMs > 0L) {
+                getBuilder.addQueryParameter("duration", Integer.toString((int) Math.round(durationMs / 1000.0)));
+            }
+            JsonObject exact = fetchJson(getBuilder.build().toString());
+            List<LyricsLine> exactLines = parseLRCLib(exact);
+            if (!exactLines.isEmpty()) return exactLines;
+
+            HttpUrl searchUrl = HttpUrl.parse(LRCLIB_API + "/api/search");
+            if (searchUrl == null) return Collections.emptyList();
+            HttpUrl.Builder searchBuilder = searchUrl.newBuilder();
+            String query = artistName.isBlank() ? trackName : artistName + " " + trackName;
+            searchBuilder.addQueryParameter("q", query);
+            JsonElement search = JsonParser.parseString(fetchText(searchBuilder.build().toString()));
+            if (!search.isJsonArray()) return Collections.emptyList();
+            JsonArray candidates = search.getAsJsonArray();
+            for (JsonElement el : candidates) {
+                if (!el.isJsonObject()) continue;
+                JsonObject candidate = el.getAsJsonObject();
+                if (durationMs > 0L && candidate.has("duration")) {
+                    try {
+                        double candidateDuration = candidate.get("duration").getAsDouble();
+                        if (Math.abs(candidateDuration - durationMs / 1000.0) > 8.0) continue;
+                    } catch (RuntimeException ignored) {}
+                }
+                List<LyricsLine> lines = parseLRCLib(candidate);
+                if (!lines.isEmpty()) return lines;
+            }
+        } catch (Exception e) {
+            System.err.println("[Lyrics] LRCLIB fetch failed: " + e.getMessage());
+        }
+        return Collections.emptyList();
+    }
+
+    private static String cleanMatchTitle(String title) {
+        String text = title.trim();
+        if (text.length() > 256) text = text.substring(0, 256);
+        text = text.replaceAll("(?i)[\\[(].*(mv|official|live|4k|1080p|720p|version).*[\\])]$", "").trim();
+        return text;
+    }
+
+    static List<LyricsLine> parseLRCLib(JsonObject root) {
+        if (root == null) return Collections.emptyList();
+        String synced = root.has("syncedLyrics") && !root.get("syncedLyrics").isJsonNull()
+                ? root.get("syncedLyrics").getAsString() : "";
+        if (!synced.isBlank()) return LyricsParser.parse(synced);
+
+        String plain = root.has("plainLyrics") && !root.get("plainLyrics").isJsonNull()
+                ? root.get("plainLyrics").getAsString() : "";
+        if (!plain.isBlank()) return LyricsParser.parse(plain);
         return Collections.emptyList();
     }
 

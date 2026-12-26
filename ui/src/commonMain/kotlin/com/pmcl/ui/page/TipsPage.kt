@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.animation.AnimatedVisibility
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pmcl.ui.animation.AnimatedPageSwitch
+import com.pmcl.ui.animation.IslandPageTitle
+import com.pmcl.ui.animation.LocalPageTitleProvided
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
 import com.pmcl.ui.theme.glassCardElevation
@@ -39,7 +42,7 @@ fun TipsPage(vm: LauncherViewModel) {
     var opened by remember { mutableStateOf<String?>(null) }
     val current = articles.find { it.id == opened }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(
                 visible = current != null,
@@ -50,22 +53,18 @@ fun TipsPage(vm: LauncherViewModel) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                 }
             }
+            val showRootTitle = current == null && !LocalPageTitleProvided.current
             AnimatedVisibility(
-                visible = current == null,
+                visible = showRootTitle,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(120))
             ) {
                 Icon(Icons.Filled.Lightbulb, null, tint = MaterialTheme.colorScheme.primary)
             }
-            if (current == null) Spacer(Modifier.width(8.dp))
-            Text(
-                current?.title ?: "提示",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            if (showRootTitle) Spacer(Modifier.width(8.dp))
+            if (current != null || showRootTitle) {
+                Box(Modifier.weight(1f)) { IslandPageTitle(current?.title ?: "提示") }
+            }
         }
         AnimatedPageSwitch(
             targetState = opened,

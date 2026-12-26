@@ -37,10 +37,8 @@ object SecondaryNavRegistry {
             SecondarySection("mio", "settings.section.mio") { PmclIcons.Speed },
             SecondarySection("network", "settings.section.network") { PmclIcons.Multiplayer },
             SecondarySection("updates", "settings.section.updates") { PmclIcons.Update },
-            SecondarySection("system", "settings.section.system") { PmclIcons.News },
             SecondarySection("about", "settings.section.about") { PmclIcons.Article },
             SecondarySection("feedback", "settings.section.feedback") { PmclIcons.Qr },
-            SecondarySection("licenses", "settings.section.licenses") { PmclIcons.Gavel },
             SecondarySection("kernels", "settings.section.kernels") { PmclIcons.Kernel },
             SecondarySection("extensions", "settings.section.extensions") { PmclIcons.Plugins },
         )

@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -95,7 +96,7 @@ fun RecordingsPage(vm: LauncherViewModel) {
         selected = selected.intersect(alive)
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypewriterTitle(
                 I18n.t("recording.title"),

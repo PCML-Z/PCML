@@ -24,7 +24,7 @@ package com.pmcl.plugin
  * | `plugin.version`     | Semantic version `X.Y.Z` or `X.Y.Z-prerelease`        |
  * | `plugin.author`      | 1-64 chars, non-blank                                  |
  * | `plugin.description` | 1-256 chars, non-blank                                 |
- * | `plugin.api-version` | Must be `1.0`–`1.5`                                      |
+ * | `plugin.api-version` | Must be `1.0`–`1.9`                                      |
  * | `plugin.main-class`  | Valid Java FQN, e.g. `com.example.MyPlugin`            |
  *
  * ### Optional Fields
@@ -148,10 +148,10 @@ data class PluginInfo(
     val embed: String? = null
 ) {
     companion object {
-        const val SUPPORTED_API_VERSION = "1.8"
+        const val SUPPORTED_API_VERSION = "1.9"
 
         /** Accepted API versions (additive; newer hosts accept older plugins). */
-        val SUPPORTED_API_VERSIONS: Set<String> = setOf("1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8")
+        val SUPPORTED_API_VERSIONS: Set<String> = setOf("1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9")
         const val PROPERTIES_PATH = "META-INF/pmcl-plugin.properties"
 
         // ==================== Property Keys ====================

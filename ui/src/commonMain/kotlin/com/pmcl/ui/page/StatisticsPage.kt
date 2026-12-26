@@ -253,6 +253,12 @@ private fun RealtimePerformanceCard(vm: LauncherViewModel, entranceDelay: Int = 
     val peaks = remember { PeakRecords() }
     val memory = rememberMemoryWatch(vm)
 
+    // 灵动岛读取同一份实时性能：进入界面启动共享采样，离开即停止。
+    DisposableEffect(Unit) {
+        vm.startPerfMonitor()
+        onDispose { vm.stopPerfMonitor() }
+    }
+
     LaunchedEffect(runtime) {
         val rm = runtime ?: return@LaunchedEffect
         while (true) {

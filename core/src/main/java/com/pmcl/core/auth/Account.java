@@ -132,14 +132,14 @@ public final class Account {
 
     /**
      * 返回头像 URL。
-     * 微软账号用 Crafatar 通过 UUID 获取在线皮肤；
+     * 微软账号用 Minecraft 头像服务通过 UUID 获取在线皮肤；
      * YGGDRASIL 账号用皮肤站的 API 渲染头像；
      * GitHub 账号用 skinUrl 字段存储的 GitHub 头像 URL；
      * 离线账号若无自定义皮肤则返回空。
      */
     public String getAvatarUrl() {
         if (type == AccountType.MICROSOFT) {
-            return "https://crafatar.com/avatars/" + uuid + "?size=64&overlay";
+            return "https://mc-heads.net/avatar/" + uuid.replace("-", "") + "/64";
         }
         if (type == AccountType.YGGDRASIL && !authServerUrl.isEmpty()) {
             // 皮肤站头像通过其自定义 API 渲染（去除末尾斜杠后拼接 /avatar/<uuid>）
@@ -147,6 +147,18 @@ public final class Account {
             return base + "/avatar/" + uuid + "?size=64";
         }
         return skinUrl;
+    }
+
+    /** 返回头像加载候选地址；正版账号提供备用渲染源。 */
+    public String[] getAvatarUrls() {
+        String primary = getAvatarUrl();
+        if (type == AccountType.MICROSOFT) {
+            return new String[]{
+                    primary,
+                    "https://minotar.net/avatar/" + uuid.replace("-", "") + "/64"
+            };
+        }
+        return primary == null || primary.isBlank() ? new String[0] : new String[]{primary};
     }
 
     /**

@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 import com.pmcl.ui.widget.pmclVerticalScroll
 import com.pmcl.ui.widget.pmclHorizontalScroll
@@ -221,7 +222,7 @@ fun ModsMarketPage(vm: LauncherViewModel, initialProjectType: String = "") {
     }
 
     Box(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)
+        Modifier.fillMaxSize().islandPageClearance().padding(horizontal = 16.dp, vertical = 8.dp)
             .onGloballyPositioned { hostInWindow = it.positionInWindow() }
     ) {
         Column(

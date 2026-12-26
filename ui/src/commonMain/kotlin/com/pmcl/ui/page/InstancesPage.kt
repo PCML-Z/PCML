@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 import com.pmcl.ui.widget.pmclHorizontalScroll
 
@@ -69,7 +70,7 @@ fun InstancesPage(vm: LauncherViewModel) {
     // 首次进入加载实例列表
     LaunchedEffect(Unit) { vm.loadInstances() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         val onImport: () -> Unit = {
             val fd = FileDialog(java.awt.Frame(), I18n.t("instance.import_select_file"), FileDialog.LOAD)
             fd.setFilenameFilter { _, name -> name.lowercase().endsWith(".pmcl-instance") || name.lowercase().endsWith(".zip") }

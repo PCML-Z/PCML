@@ -65,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,6 +95,8 @@ import com.pmcl.core.mods.ModScanner
 import com.pmcl.core.preferences.Preferences
 import com.pmcl.core.preferences.VersionSettings
 import com.pmcl.ui.animation.AnimatedSegmentedSelector
+import com.pmcl.ui.animation.IslandPageTitle
+import com.pmcl.ui.animation.LocalPageTitleProvided
 import com.pmcl.ui.animation.MotionTokens
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
@@ -101,6 +104,7 @@ import com.pmcl.ui.theme.glassCardElevation
 import com.pmcl.ui.util.decodeSampledBitmap
 import com.pmcl.ui.viewmodel.LauncherViewModel
 import com.pmcl.ui.widget.PmclLazyColumn
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.pmclVerticalScroll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -219,7 +223,12 @@ private data class VersionLibrary(
 )
 
 @Composable
-fun VersionSettingsPage(vm: LauncherViewModel, versionId: String, onBack: () -> Unit) {
+fun VersionSettingsPage(
+    vm: LauncherViewModel,
+    versionId: String,
+    onTitleChange: ((String) -> Unit)? = null,
+    onBack: () -> Unit
+) {
     val saved = vm.preferences.getVersionSettings(versionId)
     val seeded = saved.filledFrom(vm.preferences, versionId, saved.gameDir)
     var name by remember(versionId) { mutableStateOf(seeded.displayName) }
@@ -272,6 +281,7 @@ fun VersionSettingsPage(vm: LauncherViewModel, versionId: String, onBack: () -> 
     val javaScanning by vm.javaScanning.collectAsState()
     LaunchedEffect(versionId) { vm.scanJavaInstallations() }
     val title = name.ifBlank { versionId }
+    SideEffect { onTitleChange?.invoke(title) }
     val pending = gameDir != committed
     val sections = listOf(
         I18n.t("version_settings.basic"),
@@ -353,28 +363,38 @@ fun VersionSettingsPage(vm: LauncherViewModel, versionId: String, onBack: () -> 
                 indication = null,
                 onClick = {}
             )
+            .islandPageClearance()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = I18n.t("common.back"))
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (LocalPageTitleProvided.current) {
                 if (title != versionId) {
                     Text(
                         versionId,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            } else {
+                Column(Modifier.weight(1f)) {
+                    IslandPageTitle(title)
+                    if (title != versionId) {
+                        Text(
+                            versionId,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Button(onClick = {

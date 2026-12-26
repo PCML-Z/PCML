@@ -831,7 +831,24 @@ private fun LauncherViewModel.readLyricsFor(track: MusicTrack): List<LyricsLine>
         val lines = LyricsParser.parse(readLyricsText(imported))
         if (lines.isNotEmpty()) return lines
     }
-    return lyricsProvider.fetch(track.sourceType, track.sourceUrl, track.originalId)
+    val sourceLines = lyricsProvider.fetch(track.sourceType, track.sourceUrl, track.originalId)
+    if (sourceLines.isNotEmpty()) return sourceLines
+
+    val cached = lrclibLyricsFile(track)
+    if (cached.isFile) {
+        val lines = LyricsParser.parse(readLyricsText(cached))
+        if (lines.isNotEmpty()) return lines
+    }
+
+    val matched = lyricsProvider.fetchLRCLib(track.title, track.uploader, track.durationMs)
+    if (matched.isNotEmpty()) {
+        try {
+            com.pmcl.core.util.FileUtils.atomicWriteString(cached.toPath(), formatLyricsCache(matched))
+        } catch (e: Throwable) {
+            System.err.println("[Lyrics] cache LRCLIB result failed: ${e.message}")
+        }
+    }
+    return matched
 }
 
 @PublishedApi
@@ -1192,6 +1209,33 @@ private fun importedLyricsFile(track: MusicTrack): File {
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
     val hex = digest.joinToString("") { "%02x".format(it) }
     return File(musicDir(), "lyrics/$hex.lrc")
+}
+
+private fun lrclibLyricsFile(track: MusicTrack): File {
+    val raw = "lrclib\n" + track.title + "\n" + track.uploader + "\n" + track.durationMs
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+    val hex = digest.joinToString("") { "%02x".format(it) }
+    return File(musicDir(), "lyrics/lrclib-$hex.lrc")
+}
+
+private fun formatLyricsCache(lines: List<LyricsLine>): String = buildString {
+    for (line in lines) {
+        if (line.timeMs >= 0L) {
+            val totalSeconds = line.timeMs / 1000L
+            val minutes = totalSeconds / 60L
+            val seconds = totalSeconds % 60L
+            val hundredths = (line.timeMs % 1000L) / 10L
+            append('[')
+            append(minutes.toString().padStart(2, '0'))
+            append(':')
+            append(seconds.toString().padStart(2, '0'))
+            append('.')
+            append(hundredths.toString().padStart(2, '0'))
+            append("]")
+        }
+        append(line.text)
+        append('\n')
+    }
 }
 
 private fun readLyricsText(file: File): String {

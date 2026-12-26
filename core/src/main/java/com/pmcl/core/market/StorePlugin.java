@@ -1,7 +1,7 @@
 package com.pmcl.core.market;
 
 /**
- * lash.org.cn 插件商店里的一条插件。
+ * GitHub 上发现的插件仓库，或该仓库的一个可安装 Release。
  */
 public final class StorePlugin {
 
@@ -12,6 +12,7 @@ public final class StorePlugin {
     public final String summary;
     public final String description;
     public final long downloads;
+    public final long stars;
     public final String updatedAt;
     /** 只保留 lash.org.cn 上的图标，其它地址为空。 */
     public final String iconUrl;
@@ -29,6 +30,7 @@ public final class StorePlugin {
                        String summary,
                        String description,
                        long downloads,
+                       long stars,
                        String updatedAt,
                        String iconUrl,
                        String homepage,
@@ -43,6 +45,7 @@ public final class StorePlugin {
         this.summary = summary;
         this.description = description;
         this.downloads = downloads;
+        this.stars = stars;
         this.updatedAt = updatedAt == null ? "" : updatedAt;
         this.iconUrl = iconUrl == null ? "" : iconUrl;
         this.homepage = homepage == null ? "" : homepage;

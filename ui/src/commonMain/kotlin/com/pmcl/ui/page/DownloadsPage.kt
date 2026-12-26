@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.foundation.layout.*
@@ -45,7 +46,7 @@ fun DownloadsPage(vm: LauncherViewModel) {
         vm.initDownloadQueue()
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         // ===== 总览卡片 =====
         QueueSummaryCard(summary,
             onPauseAll = { vm.pauseAllQueue() },

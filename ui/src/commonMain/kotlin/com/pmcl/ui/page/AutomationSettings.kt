@@ -180,7 +180,10 @@ private fun CommandCard(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                Switch(checked = command.isEnabled(), onCheckedChange = { onChange(command.copy(enabled = it)) })
+                SettingsIslandSwitch(
+                    checked = command.isEnabled(),
+                    onCheckedChange = { onChange(command.copy(enabled = it)) }
+                )
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Filled.Delete, contentDescription = I18n.t("common.delete"))
                 }

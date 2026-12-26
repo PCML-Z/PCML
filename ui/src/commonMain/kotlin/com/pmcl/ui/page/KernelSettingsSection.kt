@@ -156,7 +156,7 @@ fun KernelSettingsSection(vm: LauncherViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(I18n.t("kernel.enable"), style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.width(8.dp))
-                        Switch(
+                        SettingsIslandSwitch(
                             checked = kernel.isEnabled,
                             enabled = !busy,
                             onCheckedChange = { on ->

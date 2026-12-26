@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,7 @@ fun LocalGamesPage(vm: LauncherViewModel) {
     Column(
         Modifier
             .fillMaxSize()
+            .islandPageClearance()
             .padding(horizontal = if (portrait) 0.dp else 16.dp, vertical = 8.dp)
     ) {
         if (!portrait) {

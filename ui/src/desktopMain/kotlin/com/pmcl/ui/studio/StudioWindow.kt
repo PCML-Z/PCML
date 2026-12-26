@@ -76,7 +76,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -130,6 +133,28 @@ import java.util.Locale
 private val isMac = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("mac")
 private val modKey = if (isMac) "⌘" else "Ctrl+"
 private const val MAX_RECENT = 12
+
+@Composable
+internal fun StudioAccountRequiredDialog(vm: LauncherViewModel) {
+    val visible by vm.studioAccountPromptVisible.collectAsState()
+    if (!visible) return
+
+    AlertDialog(
+        onDismissRequest = vm::dismissStudioAccountPrompt,
+        title = { Text(I18n.t("studio.account_required_title")) },
+        text = { Text(I18n.t("studio.genuine_account_required")) },
+        confirmButton = {
+            TextButton(onClick = vm::openStudioAccountLogin) {
+                Text(I18n.t("studio.open_account_login"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = vm::dismissStudioAccountPrompt) {
+                Text(I18n.t("common.cancel"))
+            }
+        }
+    )
+}
 
 /** IDEA 式工作站窗口：无边框，标题栏、命令带、活动栏、面板、编辑区、工具窗口全部用色块直接拼接。 */
 @Composable

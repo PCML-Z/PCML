@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
@@ -83,7 +84,7 @@ fun ProjectionsPage(vm: LauncherViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypewriterTitle(
                 I18n.t("content.projection.title"),

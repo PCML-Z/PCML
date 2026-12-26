@@ -206,7 +206,7 @@ private class SettingsCategory(
     val label: String get() = I18n.t(labelKey)
 }
 
-/** 原生设置能覆盖的分区；其余分区（账户登录、许可证等流程较复杂）仍走经典页面。 */
+/** 原生设置能覆盖的分区；其余分区（账户登录等流程较复杂）仍走经典页面。 */
 internal val nativeSettingSections = mapOf(
     "launcher" to "launcher",
     "theme" to "theme",
@@ -214,11 +214,10 @@ internal val nativeSettingSections = mapOf(
     "game" to "game",
     "network" to "network",
     "mio" to "mio",
-    "system" to "system",
 )
 
 private val classicSections = listOf(
-    "accounts", "pairing", "automation", "compile", "updates", "about", "feedback", "licenses", "kernels", "extensions"
+    "accounts", "pairing", "automation", "compile", "updates", "about", "feedback", "kernels", "extensions"
 )
 
 private val isMacOs = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("mac")
@@ -518,10 +517,6 @@ private fun buildCategories(vm: LauncherViewModel, theme: ThemeState, recommende
         mio("l3_system_power", { pref.isMioModeSystemPower() }, { pref.setMioModeSystemPower(it) }, warn = "l3_system_power_warning", confirm = true),
     )
 
-    val system = listOf(
-        SettingItem.Custom(t("settings.system_info"), content = { _, _ -> SystemInfoBlock(vm) }),
-    )
-
     return listOf(
         SettingsCategory("launcher", "settings.section.launcher", Icons.Filled.Settings, Tiles.Blue, launcher),
         SettingsCategory("theme", "settings.section.theme", Icons.Filled.Palette, Tiles.Navy, appearance),
@@ -529,7 +524,6 @@ private fun buildCategories(vm: LauncherViewModel, theme: ThemeState, recommende
         SettingsCategory("game", "settings.section.game", Icons.Filled.SportsEsports, Tiles.Teal, game),
         SettingsCategory("network", "settings.section.network", Icons.Filled.Public, Tiles.Plum, network),
         SettingsCategory("mio", "settings.section.mio", Icons.Filled.Speed, Tiles.Slate, mio),
-        SettingsCategory("system", "settings.section.system", Icons.Filled.Computer, Tiles.Graphite, system),
     )
 }
 
@@ -1054,24 +1048,5 @@ private fun JavaRuntimePicker(vm: LauncherViewModel, tick: Int, bump: () -> Unit
                 if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(end = 12.dp).size(16.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun SystemInfoBlock(vm: LauncherViewModel) {
-    val p = LocalStudio.current
-    val info = remember { vm.systemInfo }
-    val workDir = remember { vm.config.getWorkDir() }
-    val rt = Runtime.getRuntime()
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(84.dp), horizontalArrangement = Arrangement.Start) {
-            ColorTile("JVM", System.getProperty("java.version").orEmpty(), Tiles.Blue, Modifier.weight(1f).fillMaxHeight(), Icons.Filled.Coffee, index = 0)
-            ColorTile(I18n.t("studio.settings_cpus"), rt.availableProcessors().toString(), Tiles.Navy, Modifier.weight(1f).fillMaxHeight(), Icons.Filled.Speed, index = 1)
-            ColorTile(I18n.t("studio.settings_heap"), formatSize(rt.maxMemory()), Tiles.Sky, Modifier.weight(1f).fillMaxHeight(), Icons.Filled.Computer, index = 2)
-            ColorTile(I18n.t("studio.settings_workdir"), File(workDir.toString()).name, Tiles.Slate, Modifier.weight(1f).fillMaxHeight(), Icons.Filled.FolderOpen,
-                { vm.openDir(File(workDir.toString())) }, index = 3)
-        }
-        FlatText(info, color = p.text, lines = 30, modifier = Modifier.fillMaxWidth().background(p.panel).padding(14.dp))
-        FlatText(I18n.t("settings.work_dir_value", workDir), color = p.muted, size = 11, lines = 2, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }

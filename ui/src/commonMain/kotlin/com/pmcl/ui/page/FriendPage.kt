@@ -1,5 +1,6 @@
 package com.pmcl.ui.page
 import com.pmcl.ui.widget.PmclLazyColumn
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -41,6 +42,9 @@ import com.pmcl.core.friend.FriendIdentityManager
 import com.pmcl.core.friend.FriendManager
 import com.pmcl.core.friend.FriendStore
 import com.pmcl.core.i18n.I18n
+import com.pmcl.ui.animation.InlinePageTitle
+import com.pmcl.ui.animation.IslandPage
+import com.pmcl.ui.animation.LocalPageTitleProvided
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
@@ -70,7 +74,7 @@ import javax.swing.filechooser.FileNameExtensionFilter
 @Composable
 fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
     if (sectionId == "mail") {
-        FriendMailPage(Modifier.fillMaxSize().padding(16.dp))
+        FriendMailPage(Modifier.fillMaxSize().islandPageClearance().padding(16.dp))
         return
     }
     if (sectionId == "server") {
@@ -287,12 +291,12 @@ fun FriendPage(vm: LauncherViewModel, sectionId: String = "chat") {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         // 标题栏
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.People, null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text(I18n.t("nav.friends"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (!LocalPageTitleProvided.current) {
+                InlinePageTitle(I18n.t("nav.friends"), page = IslandPage.Friends)
+            }
             Spacer(Modifier.weight(1f))
 
             // 清除背景
@@ -1652,7 +1656,7 @@ private fun FriendChatServerPage(vm: LauncherViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(PmclIcons.Globe, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))

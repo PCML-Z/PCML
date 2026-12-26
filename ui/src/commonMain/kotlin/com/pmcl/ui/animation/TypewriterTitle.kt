@@ -36,7 +36,11 @@ fun TypewriterTitle(
     minCharDelayMs: Long = 12L,
     maxDurationMs: Long = 520L,
 ) {
-    if (LocalPortrait.current && LocalPortraitOwnsTitle.current) return
+    // Keep weighted header slots (e.g. the spacer before trailing toolbar actions).
+    if (LocalPageTitleProvided.current) {
+        Box(modifier)
+        return
+    }
     if (LocalPortrait.current) {
         Text(
             text = text,

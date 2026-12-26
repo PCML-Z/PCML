@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
-
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -86,7 +86,7 @@ fun ResourcePacksPage(vm: LauncherViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         // === 标题栏 ===
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypewriterTitle(I18n.t("resource.title"), style = MaterialTheme.typography.headlineSmall,

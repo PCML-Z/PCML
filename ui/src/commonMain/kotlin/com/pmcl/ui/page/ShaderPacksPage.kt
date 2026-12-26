@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
-
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -90,7 +90,7 @@ fun ShaderPacksPage(vm: LauncherViewModel) {
     }
     val activeCount = packs.count { it.isActive }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypewriterTitle(I18n.t("shader.title"), style = MaterialTheme.typography.headlineSmall,
                  fontWeight = FontWeight.Bold)

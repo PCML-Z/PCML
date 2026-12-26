@@ -71,6 +71,22 @@ interface UiApi {
     fun dismissProgress(id: String)
 
     /**
+     * Show or update this plugin's own Dynamic Island capsule without replacing
+     * the current page title or built-in launcher activity.
+     *
+     * [id] identifies a status within this plugin; reusing it updates that capsule
+     * and restarts its timer. [durationMs] must be between 1,000 and 60,000.
+     * [progress] is optional and, when provided, must be in `0.0..1.0`.
+     */
+    fun showIslandStatus(
+        id: String,
+        title: String,
+        detail: String = "",
+        durationMs: Long = 5_000,
+        progress: Double? = null,
+    )
+
+    /**
      * Set a sidebar badge for a built-in route (`settings`, `plugins`, …)
      * or a plugin page (`plugin:<pluginId>:<pageId>`).
      * Pass blank [text] to clear.

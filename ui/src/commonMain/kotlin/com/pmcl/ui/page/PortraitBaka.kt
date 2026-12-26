@@ -65,6 +65,8 @@ import kotlinx.coroutines.withContext
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.instance.InstanceInfo
 import com.pmcl.core.preferences.Preferences
+import com.pmcl.ui.animation.IslandPage
+import com.pmcl.ui.animation.LauncherIslandTitle
 import com.pmcl.ui.navigation.NavDestination
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.navigation.SecondarySection
@@ -88,9 +90,10 @@ internal fun PortraitGroupedIndex(
     groups: List<Pair<String, List<SecondarySection>>>,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    page: IslandPage = IslandPage.Generic,
 ) {
     Column(Modifier.fillMaxSize().pmclVerticalScroll(rememberScrollState())) {
-        PortraitBigHeader(title, subtitle, onBack)
+        PortraitBigHeader(title, subtitle, onBack, page)
         groups.forEach { (label, rows) ->
             if (rows.isEmpty()) return@forEach
             Text(
@@ -398,7 +401,12 @@ private fun PortraitCreateDialog(
 }
 
 @Composable
-internal fun PortraitBigHeader(title: String, subtitle: String?, onBack: () -> Unit) {
+internal fun PortraitBigHeader(
+    title: String,
+    subtitle: String?,
+    onBack: () -> Unit,
+    page: IslandPage = IslandPage.Generic,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) {
         Icon(
             Icons.AutoMirrored.Filled.ArrowBack,
@@ -408,7 +416,7 @@ internal fun PortraitBigHeader(title: String, subtitle: String?, onBack: () -> U
         )
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = PortraitInk, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LauncherIslandTitle(title, page = page)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, color = PortraitMuted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -520,15 +528,9 @@ private fun PortraitHubHeader(
                 PortraitMenuRow("nav.wiki") { onMenu(false); onOpen(NavDestination.Download, "wiki") }
             }
         }
-        Text(
-            title,
-            color = PortraitInk,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
-        )
+        Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            LauncherIslandTitle(title, page = IslandPage.Download)
+        }
         Icon(
             Icons.Filled.Search,
             contentDescription = I18n.t("search.placeholder"),
@@ -621,7 +623,7 @@ internal fun PortraitJavaPage(vm: LauncherViewModel, onBack: () -> Unit) {
     val ceiling = (if (totalMb > 0) totalMb else 16384L).coerceAtMost(PreferencesMemoryCap)
     val sliderHi = ceiling.toInt().coerceAtLeast(Preferences.MAX_MEMORY_FLOOR + 256).coerceAtLeast(maxMb)
     Column(Modifier.fillMaxSize().pmclVerticalScroll(rememberScrollState())) {
-        PortraitBigHeader(I18n.t("settings.section.java"), null, onBack)
+        PortraitBigHeader(I18n.t("settings.section.java"), null, onBack, IslandPage.Settings)
         Spacer(Modifier.height(10.dp))
         PortraitOutline {
             Text(I18n.t("portrait.java.note"), color = PortraitMuted, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
@@ -728,7 +730,7 @@ internal fun PortraitLauncherPage(vm: LauncherViewModel, onBack: () -> Unit) {
     var borderless by remember(pulse) { mutableStateOf(pref.isBorderlessWindow()) }
     var segmented by remember(pulse) { mutableStateOf(pref.isUseSegmentedLaunchLayout()) }
     Column(Modifier.fillMaxSize().pmclVerticalScroll(rememberScrollState())) {
-        PortraitBigHeader(I18n.t("settings.section.launcher"), null, onBack)
+        PortraitBigHeader(I18n.t("settings.section.launcher"), null, onBack, IslandPage.Settings)
         Spacer(Modifier.height(10.dp))
         PortraitOutline {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {

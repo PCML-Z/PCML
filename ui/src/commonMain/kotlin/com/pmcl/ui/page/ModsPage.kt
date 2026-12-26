@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
-
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.PmclLazyColumn
 import com.pmcl.ui.widget.pmclVerticalScroll
 
@@ -177,7 +177,7 @@ fun ModsPage(vm: LauncherViewModel) {
     val disabledCount = remember(installedMods) { installedMods.count { it.isDisabled() } }
     val hasFilter = query.isNotBlank() || selectedLoader != null || selectedSource != null || selectedTag != null || statusFilter != ModStatusFilter.ALL
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(horizontal = 16.dp, vertical = 10.dp)) {
         // === 紧凑顶栏：标题 + 搜索 + 折叠开关 + 常用操作 ===
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypewriterTitle(I18n.t("mods.title"), style = MaterialTheme.typography.titleLarge)

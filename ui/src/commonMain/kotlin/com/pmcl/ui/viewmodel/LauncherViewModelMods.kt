@@ -894,6 +894,10 @@ fun LauncherViewModel.disableMod(jarFile: String) {
 
 fun LauncherViewModel.disableMod(mod: ModMeta) {
     scope.launch {
+        val modName = mod.getName()?.takeIf { it.isNotBlank() }
+            ?: mod.getModId()?.takeIf { it.isNotBlank() }
+            ?: mod.jarFile.orEmpty()
+        val feedbackGeneration = beginContentToggleFeedback(ContentToggleKind.MOD, modName, enabled = false)
         try {
             val path = resolveModJarPath(mod)
                 ?: throw java.io.IOException("文件不存在: ${mod.jarFile}")
@@ -901,8 +905,10 @@ fun LauncherViewModel.disableMod(mod: ModMeta) {
             modScanCache.clear()
             _status.value = I18n.t("status.mod_disabled", mod.jarFile ?: path.fileName.toString())
             refreshInstalledMods()
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.disable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }
@@ -927,6 +933,10 @@ fun LauncherViewModel.enableMod(jarFile: String) {
 
 fun LauncherViewModel.enableMod(mod: ModMeta) {
     scope.launch {
+        val modName = mod.getName()?.takeIf { it.isNotBlank() }
+            ?: mod.getModId()?.takeIf { it.isNotBlank() }
+            ?: mod.jarFile.orEmpty()
+        val feedbackGeneration = beginContentToggleFeedback(ContentToggleKind.MOD, modName, enabled = true)
         try {
             val path = resolveModJarPath(mod)
                 ?: throw java.io.IOException("文件不存在: ${mod.jarFile}")
@@ -934,8 +944,10 @@ fun LauncherViewModel.enableMod(mod: ModMeta) {
             modScanCache.clear()
             _status.value = I18n.t("status.mod_enabled", mod.jarFile ?: path.fileName.toString())
             refreshInstalledMods()
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.enable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }

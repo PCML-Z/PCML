@@ -823,6 +823,35 @@ final class PluginApiFacades {
             }
 
             @Override
+            public void showIslandStatus(String id, String title, String detail,
+                                         long durationMs, Double progress) {
+                if (id == null || id.isBlank() || id.length() > 64) {
+                    throw new IllegalArgumentException("island status id must be 1-64 characters");
+                }
+                if (title == null || title.isBlank() || title.length() > 80) {
+                    throw new IllegalArgumentException("island status title must be 1-80 characters");
+                }
+                if (detail != null && detail.length() > 160) {
+                    throw new IllegalArgumentException("island status detail must be at most 160 characters");
+                }
+                if (durationMs < 1_000 || durationMs > 60_000) {
+                    throw new IllegalArgumentException("island status duration must be 1000-60000 ms");
+                }
+                if (progress != null && (!Double.isFinite(progress) || progress < 0.0 || progress > 1.0)) {
+                    throw new IllegalArgumentException("island status progress must be in 0.0..1.0");
+                }
+                long now = System.currentTimeMillis();
+                manager.offerIslandStatus(new com.pmcl.plugin.api.PluginIslandStatusUpdate(
+                        id.trim(),
+                        pluginId,
+                        title.trim(),
+                        detail != null ? detail : "",
+                        progress,
+                        now,
+                        now + durationMs));
+            }
+
+            @Override
             public void showInputDialog(String title, String message, String defaultValue,
                                         String confirmLabel, String cancelLabel,
                                         com.pmcl.plugin.api.PathCallback onResult) {

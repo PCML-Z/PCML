@@ -23,6 +23,14 @@ import com.pmcl.core.plugin.PluginManager
 import com.pmcl.plugin.api.PluginMenuAction
 import com.pmcl.ui.animation.AnimatedNavSidebar
 import com.pmcl.ui.animation.AnimatedPageSwitch
+import com.pmcl.ui.animation.LauncherIslandTitle
+import com.pmcl.ui.animation.LocalLauncherIsland
+import com.pmcl.ui.animation.IslandCover
+import com.pmcl.ui.animation.LocalIslandCover
+import com.pmcl.ui.animation.LocalPageTitleProvided
+import com.pmcl.ui.animation.LocalStartupWelcomeShown
+import com.pmcl.ui.animation.LocalPluginIslandStatuses
+import com.pmcl.ui.animation.islandPageFor
 import com.pmcl.ui.animation.PortraitModeSwitch
 import com.pmcl.ui.animation.EntranceAnimation
 import com.pmcl.ui.animation.SlideInFromStart
@@ -45,6 +53,7 @@ import com.pmcl.ui.page.GameCrashPopup
 import com.pmcl.ui.page.GlobalLaunchDialogs
 import com.pmcl.ui.page.InstancesPage
 import com.pmcl.ui.page.LaunchPage
+import com.pmcl.ui.page.PlayerAccountCornerCard
 import com.pmcl.ui.page.LockscreenLaunchPage
 import com.pmcl.ui.page.NbtEditorPage
 import com.pmcl.ui.page.FriendPage
@@ -60,6 +69,7 @@ import com.pmcl.ui.page.SettingsPage
 import com.pmcl.ui.page.StatisticsPage
 import com.pmcl.ui.page.TerminalPage
 import com.pmcl.ui.page.TipsPage
+import com.pmcl.ui.page.marketSectionTitleKey
 import com.pmcl.ui.theme.CardBackgrounds
 import com.pmcl.ui.theme.LauncherTheme
 import com.pmcl.ui.theme.cardSlotFrame
@@ -517,11 +527,32 @@ private sealed class NavTarget {
 
 private val pluginBootstrapDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
+private fun launcherPageTitle(target: NavTarget, sectionId: String?): String = when (target) {
+    is NavTarget.PluginPage -> target.page.title
+    is NavTarget.BuiltIn -> {
+        val sections = SecondaryNavRegistry.specFor(target.dest)?.sections.orEmpty()
+        val key = when (target.dest) {
+            NavDestination.Launch -> "launch.library_title"
+            NavDestination.Download -> marketSectionTitleKey(sectionId)
+                ?: sections.firstOrNull { it.id == sectionId }?.labelKey
+                ?: sections.firstOrNull()?.labelKey ?: target.dest.labelKey
+            else -> (sections.firstOrNull { it.id == sectionId } ?: sections.firstOrNull())?.labelKey
+                ?: target.dest.labelKey
+        }
+        I18n.t(key)
+    }
+}
+
 @Composable
-private fun LauncherPageBody(vm: LauncherViewModel, current: NavTarget, sectionId: String?) {
+private fun LauncherPageBody(
+    vm: LauncherViewModel,
+    current: NavTarget,
+    sectionId: String?,
+    onLaunchTitleChange: ((String) -> Unit)? = null
+) {
     when (current) {
         is NavTarget.BuiltIn -> when (current.dest) {
-            NavDestination.Launch      -> LaunchPage(vm)
+            NavDestination.Launch      -> LaunchPage(vm, onTitleChange = onLaunchTitleChange)
             NavDestination.News        -> NewsPage(vm)
             NavDestination.Tips        -> TipsPage(vm)
             NavDestination.Multiplayer -> MultiplayerPage(
@@ -781,6 +812,7 @@ private fun MainWindowContent(
     val pendingFilePickers = remember { mutableListOf<com.pmcl.plugin.api.PluginFilePickerRequest>() }
     var activeFilePicker by remember { mutableStateOf<com.pmcl.plugin.api.PluginFilePickerRequest?>(null) }
     val pluginProgress = remember { mutableStateMapOf<String, com.pmcl.plugin.api.PluginProgressUpdate>() }
+    val pluginIslandStatuses = remember { mutableStateMapOf<String, com.pmcl.plugin.api.PluginIslandStatusUpdate>() }
     LaunchedEffect(desktopHost) {
         if (!desktopHost) return@LaunchedEffect
         val bridgeToken = Any()
@@ -889,6 +921,14 @@ private fun MainWindowContent(
                     if (u.dismiss) pluginProgress.remove(key)
                     else pluginProgress[key] = u
                 }
+                val activeIslandStatuses = pm.getActiveIslandStatuses()
+                val activeIslandKeys = activeIslandStatuses.mapTo(HashSet()) { it.pluginId + ":" + it.id }
+                for (status in activeIslandStatuses) {
+                    val key = status.pluginId + ":" + status.id
+                    if (pluginIslandStatuses[key] != status) pluginIslandStatuses[key] = status
+                }
+                pluginIslandStatuses.keys.toList().filter { it !in activeIslandKeys }
+                    .forEach { pluginIslandStatuses.remove(it) }
             }
         } finally {
             // 后接手的桌面已经换过标记时，不能把新的插件桥清掉。
@@ -900,6 +940,7 @@ private fun MainWindowContent(
                 try { pm.setClipboardHandler(null) } catch (_: Throwable) {}
                 try { pm.setOpenUrlHandler(null) } catch (_: Throwable) {}
                 try { pm.setMusicBridge(null) } catch (_: Throwable) {}
+                pluginIslandStatuses.clear()
             }
         }
     }
@@ -1091,7 +1132,14 @@ private fun MainWindowContent(
     val portrait by vm.portraitLayout.collectAsState()
     val portraitFocus = searchFocusRequester ?: remember { FocusRequester() }
     var portraitDrawer by remember { mutableStateOf(false) }
+    val startupWelcomeShown = remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        LocalLauncherIsland provides vm,
+        LocalStartupWelcomeShown provides startupWelcomeShown,
+        LocalPluginIslandStatuses provides pluginIslandStatuses.values
+            .sortedByDescending { it.updatedAtMillis }
+    ) {
     PortraitModeSwitch(toPortrait = portrait, modifier = Modifier.fillMaxSize()) { framePortrait ->
     Column(Modifier.fillMaxSize()) {
     header(framePortrait)
@@ -1112,7 +1160,11 @@ private fun MainWindowContent(
                 dock = currentBuiltIn,
             ),
             stageKey = when (shown) {
-                is NavTarget.BuiltIn -> if (shown.dest == NavDestination.Launch) "home" else shown.dest.route + ":" + (secondarySectionId ?: "root")
+                is NavTarget.BuiltIn -> when (shown.dest) {
+                    NavDestination.Launch -> "home"
+                    NavDestination.Servers -> shown.dest.route
+                    else -> shown.dest.route + ":" + (secondarySectionId ?: "root")
+                }
                 is NavTarget.PluginPage -> "plugin:${shown.page.pluginId}:${shown.page.id}"
             },
             motion = navDirection,
@@ -1314,20 +1366,46 @@ private fun MainWindowContent(
             ) {
                 EntranceAnimation(delayMs = 120, durationMs = 400, offsetDp = 32) {
                     val sectionId = secondarySectionId
-                    // 将二级 section 并入 targetState，确保侧栏切换时内容区正确重组
+                    // 服务器子页自己切换正文，让标题胶囊留在同一个组合中变形。
                     val pageSwitchKey = when (val c = current) {
-                        is NavTarget.BuiltIn -> c.dest.route + ":" + (sectionId ?: "")
+                        is NavTarget.BuiltIn -> if (c.dest == NavDestination.Servers) c.dest.route
+                            else c.dest.route + ":" + (sectionId ?: "")
                         is NavTarget.PluginPage -> "plugin:${c.page.pluginId}:${c.page.id}"
                     }
                     // 二级分区切换用精细水平滑动；一级页面切换仍用 navDirection
-                    // 标题另用 TypewriterTitle，不改动页面滚入动画
                     val contentDirection = if (inSecondary && secondarySectionDirection != 0) {
                         secondarySectionDirection
                     } else {
                         navDirection
                     }
-                    AnimatedPageSwitch(targetState = pageSwitchKey, direction = contentDirection) {
-                        LauncherPageBody(vm, current, sectionId)
+                    Box(Modifier.fillMaxSize()) {
+                        val pageTitleOverride = remember(current) { mutableStateOf<String?>(null) }
+                        var islandBottom by remember { mutableStateOf(0f) }
+                        CompositionLocalProvider(
+                            LocalPageTitleProvided provides true,
+                            LocalIslandCover provides IslandCover(
+                                bottomInWindow = islandBottom,
+                                enabled = islandBottom > 0f
+                            )
+                        ) {
+                            AnimatedPageSwitch(targetState = pageSwitchKey, direction = contentDirection) {
+                                LauncherPageBody(vm, current, sectionId) { pageTitleOverride.value = it }
+                            }
+                        }
+                        LauncherIslandTitle(
+                            pageTitleOverride.value ?: launcherPageTitle(current, sectionId),
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(
+                                    start = 16.dp,
+                                    end = if (currentBuiltIn == NavDestination.Launch) 72.dp else 16.dp,
+                                    top = 12.dp
+                                )
+                                .onGloballyPositioned { coords ->
+                                    islandBottom = coords.positionInWindow().y + coords.size.height
+                                },
+                            page = islandPageFor((current as? NavTarget.BuiltIn)?.dest, sectionId)
+                        )
                     }
                 }
                 SnackbarHost(
@@ -1432,9 +1510,16 @@ private fun MainWindowContent(
             }
         }
     } // close Row
+    if (!framePortrait && currentBuiltIn == NavDestination.Launch) {
+        PlayerAccountCornerCard(
+            vm = vm,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)
+        )
     }
     }
     }
+    }
+    } // LocalLauncherIsland
 
         // 命令面板（Cmd/Ctrl+K）：覆盖在主内容之上
         if (desktopHost && paletteVisible) {

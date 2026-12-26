@@ -215,6 +215,17 @@ data class PluginProgressUpdate(
     val dismiss: Boolean = false,
 )
 
+/** A timed plugin-owned status capsule in the launcher's Dynamic Island. */
+data class PluginIslandStatusUpdate(
+    val id: String,
+    val pluginId: String,
+    val title: String,
+    val detail: String,
+    val progress: Double?,
+    val updatedAtMillis: Long,
+    val expiresAtMillis: Long,
+)
+
 fun interface PathCallback {
     fun call(path: String?)
 }

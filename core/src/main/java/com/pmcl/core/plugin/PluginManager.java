@@ -45,6 +45,7 @@ import com.pmcl.plugin.api.PluginInputDialogRequest;
 import com.pmcl.plugin.api.PluginMenuAction;
 import com.pmcl.plugin.api.PluginNotification;
 import com.pmcl.plugin.api.PluginProgressUpdate;
+import com.pmcl.plugin.api.PluginIslandStatusUpdate;
 import com.pmcl.plugin.api.PluginStatusBarAction;
 import com.pmcl.plugin.api.PluginsApi;
 import com.pmcl.plugin.api.MusicPlaybackSummary;
@@ -167,6 +168,8 @@ public final class PluginManager {
     private final ConcurrentLinkedQueue<PluginDialogRequest> dialogRequests = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<PluginFilePickerRequest> filePickerRequests = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<PluginProgressUpdate> progressUpdates = new ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, PluginIslandStatusUpdate> islandStatuses =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<PluginInputDialogRequest> inputDialogRequests = new ConcurrentLinkedQueue<>();
     private volatile Consumer<String> navigationHandler;
     private volatile Consumer<String> launchRequestHandler;
@@ -589,6 +592,7 @@ public final class PluginManager {
         launchHooks.removeIf(h -> h instanceof TrackedLaunchHook &&
                 ((TrackedLaunchHook) h).pluginId.equals(pluginId));
         urlRewriteHooks.removeIf(h -> h.pluginId.equals(pluginId));
+        islandStatuses.entrySet().removeIf(e -> e.getValue().getPluginId().equals(pluginId));
     }
 
     /**
@@ -653,6 +657,7 @@ public final class PluginManager {
             dialogRequests.clear();
             filePickerRequests.clear();
             progressUpdates.clear();
+            islandStatuses.clear();
             inputDialogRequests.clear();
             navigationHandler = null;
             launchRequestHandler = null;
@@ -765,6 +770,34 @@ public final class PluginManager {
         progressUpdates.offer(update);
         while (progressUpdates.size() > 50) progressUpdates.poll();
         bumpRevision();
+    }
+
+    synchronized void offerIslandStatus(PluginIslandStatusUpdate update) {
+        if (update == null) return;
+        long now = System.currentTimeMillis();
+        islandStatuses.entrySet().removeIf(e -> e.getValue().getExpiresAtMillis() <= now);
+        String key = update.getPluginId() + ":" + update.getId();
+        if (!islandStatuses.containsKey(key) && islandStatuses.size() >= 50) {
+            throw new IllegalStateException("Too many active plugin island statuses");
+        }
+        islandStatuses.put(key, update);
+        bumpRevision();
+    }
+
+    /** Return current timed island statuses, removing expired or disabled plugins. */
+    public List<PluginIslandStatusUpdate> getActiveIslandStatuses() {
+        long now = System.currentTimeMillis();
+        Set<String> enabledPlugins = new java.util.HashSet<>();
+        synchronized (this) {
+            for (Map.Entry<String, Boolean> entry : enabledState.entrySet()) {
+                if (Boolean.TRUE.equals(entry.getValue())) enabledPlugins.add(entry.getKey());
+            }
+        }
+        islandStatuses.entrySet().removeIf(e -> {
+            PluginIslandStatusUpdate status = e.getValue();
+            return status.getExpiresAtMillis() <= now || !enabledPlugins.contains(status.getPluginId());
+        });
+        return new ArrayList<>(islandStatuses.values());
     }
 
     /** Drain pending plugin notifications for the host UI. */

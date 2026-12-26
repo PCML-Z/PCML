@@ -1,5 +1,6 @@
 package com.pmcl.ui.page
 import com.pmcl.ui.widget.PmclLazyColumn
+import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -168,6 +169,7 @@ fun TerminalPage(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
+            .islandPageClearance()
             .background(pageBg)
             .padding(8.dp)
     ) {

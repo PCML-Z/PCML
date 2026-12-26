@@ -47,7 +47,7 @@ class DevProjectsTest {
         String props = Files.readString(dir.resolve("src/main/resources/META-INF/pmcl-plugin.properties"));
         assertTrue(props.contains("plugin.id=hello-app"));
         assertTrue(props.contains("plugin.main-class=pmcl.plugins.app.HelloAppPlugin"));
-        assertTrue(props.contains("plugin.api-version=1.8"));
+        assertTrue(props.contains("plugin.api-version=1.9"));
         String source = Files.readString(dir.resolve("src/main/kotlin/pmcl/plugins/app/HelloAppPlugin.kt"));
         assertTrue(source.contains("class HelloAppPlugin"));
         assertTrue(source.contains("pluginId = \"hello-app\""));

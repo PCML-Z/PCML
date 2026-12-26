@@ -2,16 +2,18 @@ package com.pmcl.ui.page
 import com.pmcl.ui.widget.InstalledJavaPicker
 import com.pmcl.ui.widget.PmclLazyColumn
 import com.pmcl.ui.widget.javaInstallationLabel
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.pmclVerticalScroll
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.snap
@@ -21,19 +23,22 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
@@ -57,6 +63,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,8 +71,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.ripple
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -75,20 +84,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pmcl.core.instance.InstanceInfo
 import com.pmcl.core.version.VersionManager
 import com.pmcl.core.i18n.I18n
+import com.pmcl.ui.animation.LauncherIslandTitle
+import com.pmcl.ui.animation.IslandPage
+import com.pmcl.ui.animation.LocalPageTitleProvided
 import com.pmcl.ui.animation.MotionTokens
 import com.pmcl.ui.desktop.LocalDesktopHost
 import com.pmcl.ui.desktop.swipeUpForMissionControl
 import com.pmcl.ui.animation.StaggeredAppear
 import com.pmcl.ui.animation.pressScale
 import com.pmcl.ui.theme.LocalThemeState
+import com.pmcl.ui.theme.PmclCard
 import com.pmcl.ui.theme.cardSlot
 import com.pmcl.ui.theme.cardSlotColors
-import com.pmcl.ui.theme.cardSlotContainer
 import com.pmcl.ui.theme.cardSlotId
 import com.pmcl.ui.theme.glassCardBorder
 import com.pmcl.ui.theme.glassCardColors
@@ -104,6 +119,7 @@ import com.pmcl.ui.viewmodel.lastOfflineUsername
 import com.pmcl.ui.viewmodel.loginOffline
 import com.pmcl.ui.viewmodel.selectInstance
 import com.pmcl.ui.viewmodel.requestMicrosoftLogin
+import com.pmcl.ui.viewmodel.switchAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,7 +189,7 @@ fun GlobalLaunchDialogs(vm: LauncherViewModel) {
 }
 
 @Composable
-fun LaunchPage(vm: LauncherViewModel) {
+fun LaunchPage(vm: LauncherViewModel, onTitleChange: ((String) -> Unit)? = null) {
     val versions by vm.versions.collectAsState()
     val localInfos by vm.localVersionInfos.collectAsState()
     val instances by vm.instances.collectAsState()
@@ -292,39 +308,8 @@ fun LaunchPage(vm: LauncherViewModel) {
 
     // 右侧详情面板内容提取为可复用 lambda，供分栏布局和最初分栏布局共用
     val rightDetailContent: @Composable () -> Unit = {
-            // 当前选中版本提示
-            selected?.let {
-                val hintColor = if (isInstalled) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.tertiaryContainer
-                Surface(
-                    color = hintColor,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(I18n.t("launch.selected_prefix", it),
-                             style = MaterialTheme.typography.bodyMedium,
-                             fontWeight = FontWeight.SemiBold,
-                             modifier = Modifier.weight(1f))
-                        Surface(
-                            color = if (isInstalled) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.tertiary,
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                if (isInstalled) I18n.t("launch.installed") else I18n.t("launch.not_installed"),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
             // 每版本独立 Java 选择 + 服务器直连
+            val launchOptions: @Composable () -> Unit = {
             selected?.let { verId ->
                 val pref = remember { vm.preferences }
                 var versionJava by remember(verId) { mutableStateOf(pref.getVersionJavaPath(verId)) }
@@ -340,11 +325,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                 val javaInteraction = remember { MutableInteractionSource() }
                 val serverInteraction = remember { MutableInteractionSource() }
 
-                Surface(
-                    color = glassSurfaceVariantColor(glassAlpha = 0.4f),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                PmclCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -451,7 +432,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                                 color = MaterialTheme.colorScheme.outline)
                             }
                         }
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(4.dp))
                         Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -551,16 +532,44 @@ fun LaunchPage(vm: LauncherViewModel) {
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+            }
             }
 
             // 启动 / 下载按钮：根据是否安装切换
-            val canInstall = selected != null && !installing
+            val canInstall = selected != null && !isInstalled && !installing
             val canLaunch = selected != null && isInstalled && account != null && !installing
             val buttonEnabled = canLaunch || canInstall
             val isDownloadMode = selected != null && !isInstalled
             val runningInstances by vm.runningInstances.collectAsState()
 
+            PmclCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                I18n.t("launch.current_version"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            val selectedName = remember(selected, isInstalled, settingsTick) {
+                selected?.let { id ->
+                    if (isInstalled) vm.preferences.getVersionSettings(id).displayName.ifBlank { id } else id
+                }
+            }
+            Text(
+                selectedName ?: I18n.t("launch.no_version"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (selected != null) {
+                Text(
+                    I18n.t(if (isInstalled) "launch.installed" else "launch.not_installed"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(14.dp))
             Button(
                 onClick = {
                     if (isDownloadMode) {
@@ -570,7 +579,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                     }
                 },
                 enabled = buttonEnabled,
-                modifier = Modifier.fillMaxWidth().height(64.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = if (isDownloadMode) ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.tertiary,
@@ -645,11 +654,22 @@ fun LaunchPage(vm: LauncherViewModel) {
                 Text(I18n.t("launch.not_installed_hint"),
                      style = MaterialTheme.typography.labelSmall,
                      color = MaterialTheme.colorScheme.outline)
+            } else if (isInstalled && account == null) {
+                Spacer(Modifier.height(6.dp))
+                Text(I18n.t("launch.no_account"),
+                     style = MaterialTheme.typography.labelSmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Spacer(Modifier.height(8.dp))
             // status 是高频流（各处当作日志输出），单独订阅避免整页重组
             StatusLine(vm)
+            }
+            }
+            if (selected != null) {
+                Spacer(Modifier.height(10.dp))
+                launchOptions()
+            }
 
             // 运行中实例列表（多实例启动支持）
             if (runningInstances.isNotEmpty()) {
@@ -722,27 +742,19 @@ fun LaunchPage(vm: LauncherViewModel) {
     }
 
     // 版本列表内容提取为可复用 lambda，供滑块布局和分栏布局共用
-    val versionListContent: LazyListScope.() -> Unit = {
+    val versionListContent: LazyListScope.(Boolean, () -> Unit) -> Unit = { compact, showSelection ->
             // 标题栏
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(I18n.t("launch.start"), style = MaterialTheme.typography.headlineSmall,
-                         fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Box(Modifier.weight(1f)) {
+                        if (!LocalPageTitleProvided.current) LauncherIslandTitle(I18n.t("launch.library_title"), page = IslandPage.Launch)
+                    }
                     if (!studioOnHome) {
-                        Button(
-                            onClick = { vm.openStudio() },
-                            shape = androidx.compose.ui.graphics.RectangleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = androidx.compose.ui.graphics.Color(0xFF2B579A),
-                                contentColor = androidx.compose.ui.graphics.Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
+                        TextButton(onClick = { vm.openStudio() }) {
                             Text(I18n.t("launch.try_studio"))
                         }
-                        Spacer(Modifier.width(8.dp))
                     }
-                    OutlinedButton(
+                    TextButton(
                         onClick = { vm.refreshLocalVersions() },
                         enabled = !scanning
                     ) {
@@ -763,6 +775,11 @@ fun LaunchPage(vm: LauncherViewModel) {
                 Text(I18n.t("launch.installed_count", localInfos.size + instances.size),
                      style = MaterialTheme.typography.labelSmall,
                      color = MaterialTheme.colorScheme.outline)
+            }
+
+            if (compact) {
+                item(key = "launch-selection") { Column { rightDetailContent() } }
+                item(key = "launch-account") { AccountCard(account, vm) }
             }
 
             // ===== 插件主页卡片 =====
@@ -796,7 +813,7 @@ fun LaunchPage(vm: LauncherViewModel) {
             }
 
             // ===== 扫描进度/结果反馈 =====
-            item {
+            if (scanning || (localInfos.isEmpty() && instances.isEmpty())) item {
                 // 用 AnimatedVisibility 让进度条平滑进出
                 // scanProgress 在 ScanProgressBar 内部订阅，避免高频更新触发整页重组
                 AnimatedVisibility(visible = scanning) {
@@ -826,29 +843,16 @@ fun LaunchPage(vm: LauncherViewModel) {
             }
 
             // ===== 固定磁贴区 =====
-            item {
+            if (pinned.isNotEmpty()) item {
                 Spacer(Modifier.height(12.dp))
                 Text(I18n.t("launch.quick_launch"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
             }
 
-            if (pinned.isEmpty()) {
-                item {
-                    Surface(
-                        color = glassSurfaceVariantColor(),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(I18n.t("launch.pinned_empty_hint"),
-                             modifier = Modifier.padding(12.dp),
-                             style = MaterialTheme.typography.bodySmall,
-                             color = MaterialTheme.colorScheme.outline)
-                    }
-                }
-            } else {
+            if (pinned.isNotEmpty()) {
                 // 磁贴两列布局：手动 chunked，避免 LazyVerticalGrid 嵌套滚动
-                val rows = pinned.chunked(2)
+                val rows = pinned.chunked(if (compact) 1 else 2)
                 rows.forEachIndexed { index, rowVersions ->
                     item(key = "pinned-row-$index") {
                         Row(
@@ -862,7 +866,6 @@ fun LaunchPage(vm: LauncherViewModel) {
                                         versionId = versionId,
                                         customLabel = pinnedLabels[versionId],
                                         launchable = info?.isLaunchable() ?: false,
-                                        gameRunning = gameRunning,
                                         hasAccount = account != null,
                                         modLoaderHint = info?.let { inferModLoader(it) },
                                         lastPlayedTime = lastPlayedTimes[versionId],
@@ -874,7 +877,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                                 }
                             }
                             // 奇数个时补占位保持两列对齐
-                            if (rowVersions.size == 1) {
+                            if (!compact && rowVersions.size == 1) {
                                 Spacer(Modifier.weight(1f))
                             }
                         }
@@ -903,9 +906,9 @@ fun LaunchPage(vm: LauncherViewModel) {
                         versionId = versionId,
                         lastPlayedTime = lastPlayedTimes[versionId],
                         formatRelative = formatRelative,
-                        gameRunning = gameRunning,
                         hasAccount = account != null,
-                        onClick = { vm.selectVersion(versionId) },
+                        selected = selected == versionId,
+                        onClick = { vm.selectVersion(versionId); showSelection() },
                         onLaunch = { vm.quickLaunch(versionId) }
                     )
                 }
@@ -913,8 +916,6 @@ fun LaunchPage(vm: LauncherViewModel) {
 
             // ===== 分隔线 =====
             item {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
                 Text(I18n.t("launch.local_versions"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
@@ -956,7 +957,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                             gameRunning = gameRunning,
                             hasAccount = account != null,
                             vm = vm,
-                            onClick = { vm.selectVersion(info.getId()) },
+                            onClick = { vm.selectVersion(info.getId()); showSelection() },
                             onPin = { vm.pinVersion(info.getId()) },
                             onUnpin = { vm.unpinVersion(info.getId()) },
                             onLaunch = { vm.quickLaunch(info.getId()) },
@@ -1039,7 +1040,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                     type = v.getType(),
                     selected = v.getId() == selected,
                     installed = v.getId() in localInfoIds,
-                    onClick = { vm.selectVersion(v.getId()) }
+                    onClick = { vm.selectVersion(v.getId()); showSelection() }
                 )
             }
     }
@@ -1047,6 +1048,16 @@ fun LaunchPage(vm: LauncherViewModel) {
     Box(Modifier.fillMaxSize().swipeUpForMissionControl()) {
     val theme = LocalThemeState.current
     val materialOn = theme.materialTheme
+    val titleKey = when {
+        materialOn && !materialLibrary -> "launch.start"
+        !useSegmentedLayout -> "launch.library_title"
+        launchTab == 0 -> "launch.start"
+        launchTab == 2 -> "launch.account"
+        launchTab == 3 -> "launch.game_log"
+        else -> "launch.library_title"
+    }
+    val pageTitle = I18n.t(titleKey)
+    SideEffect { if (settingsVersionId == null) onTitleChange?.invoke(pageTitle) }
     SideEffect { if (desktopHost) theme.materialHomeBar = materialOn && !materialLibrary }
     DisposableEffect(desktopHost) {
         onDispose { if (desktopHost) theme.materialHomeBar = false }
@@ -1102,8 +1113,10 @@ fun LaunchPage(vm: LauncherViewModel) {
     } else {
     Column(Modifier.fillMaxSize()) {
         if (materialOn) {
-            TextButton(onClick = { materialLibrary = false }) {
-                Text(I18n.t("material.back_home"))
+            Box(Modifier.islandPageClearance().padding(start = 8.dp)) {
+                TextButton(onClick = { materialLibrary = false }) {
+                    Text(I18n.t("material.back_home"))
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1137,9 +1150,7 @@ fun LaunchPage(vm: LauncherViewModel) {
                         return info?.isLaunchable() == true && account != null && !gameRunning
                     }
 
-                    Box(Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.BottomEnd) {
-                        Box {
+                    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.BottomEnd) {
                             FloatingActionButton(
                                 onClick = {
                                     when {
@@ -1175,35 +1186,13 @@ fun LaunchPage(vm: LauncherViewModel) {
                                                  modifier = Modifier.size(18.dp))
                                         }
                                     )
-                                }
                             }
                         }
                     }
                 }
 
                 // ===== 版本列表（宽屏双栏 / 窄屏单栏）=====
-                1 -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val isWide = maxWidth >= 720.dp
-                    Row(Modifier.fillMaxSize()) {
-        // ===== 左侧：统一用 LazyColumn 滚动，避免嵌套滚动冲突 =====
-        PmclLazyColumn(
-            Modifier.weight(if (isWide) 1.2f else 1f).fillMaxHeight().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            versionListContent()
-        }
-
-        if (isWide) {
-            VerticalDivider()
-            Column(
-                Modifier.weight(1f).fillMaxHeight().padding(16.dp)
-                    .pmclVerticalScroll(rememberScrollState())
-            ) {
-                rightDetailContent()
-            }
-        } // end if isWide
-        } // end Row
-        } // end BoxWithConstraints
+                1 -> LaunchLibraryLayout(versionListContent) { Column { rightDetailContent() } }
 
         // ===== 账号 =====
                 2 -> Column(
@@ -1456,28 +1445,14 @@ fun LaunchPage(vm: LauncherViewModel) {
             }
             }
             } else {
-                // 最初分栏布局：左版本列表 + 右账号日志同屏显示
-                Row(Modifier.fillMaxSize()) {
-                    PmclLazyColumn(
-                        Modifier.weight(1.2f).fillMaxHeight().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        versionListContent()
-                    }
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().padding(16.dp).pmclVerticalScroll(rememberScrollState())
-                    ) {
+                LaunchLibraryLayout(versionListContent, compactFooter = {
+                    PmclCard(modifier = Modifier.fillMaxWidth().height(300.dp)) { GameLogPanel(vm) }
+                }) {
+                        Column { rightDetailContent() }
                         AccountCard(account, vm)
-                        rightDetailContent()
-                        HorizontalDivider()
-                        Surface(
-                            color = glassSurfaceVariantColor(),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 400.dp)
-                        ) {
+                        PmclCard(modifier = Modifier.fillMaxWidth().height(320.dp)) {
                             GameLogPanel(vm)
                         }
-                    }
                 }
             }
         }
@@ -1562,12 +1537,50 @@ fun LaunchPage(vm: LauncherViewModel) {
         ) + fadeOut(tween(MotionTokens.DURATION_MEDIUM / 2))
     ) {
         settingsShownId?.let { versionId ->
-            VersionSettingsPage(vm, versionId) {
+            VersionSettingsPage(vm, versionId, onTitleChange = onTitleChange) {
                 settingsVersionId = null
                 settingsTick++
             }
         }
     }
+    }
+}
+
+@Composable
+private fun LaunchLibraryLayout(
+    versions: LazyListScope.(Boolean, () -> Unit) -> Unit,
+    compactFooter: (@Composable () -> Unit)? = null,
+    detail: @Composable ColumnScope.() -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 720.dp
+        val inset = if (compact) 12.dp else 16.dp
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = inset),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            PmclLazyColumn(
+                modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                state = listState,
+                contentPadding = PaddingValues(vertical = inset),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                versions(compact) {
+                    if (compact) scope.launch { listState.scrollToItem(1) }
+                }
+                if (compact && compactFooter != null) item { compactFooter() }
+            }
+            if (!compact) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().pmclVerticalScroll(rememberScrollState())
+                        .padding(vertical = inset),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = detail
+                )
+            }
+        }
     }
 }
 
@@ -1629,7 +1642,6 @@ private fun PinnedTile(
     versionId: String,
     customLabel: String?,
     launchable: Boolean,
-    gameRunning: Boolean,
     hasAccount: Boolean,
     modLoaderHint: String?,
     lastPlayedTime: Long?,
@@ -1646,74 +1658,45 @@ private fun PinnedTile(
     // 显示名：优先自定义名称，否则回退到版本 ID
     val displayName = customLabel?.takeIf { it.isNotEmpty() } ?: versionId
 
-    // 不可启动时灰度渐变
-    val gradient = if (enabled) {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primary,
-                MaterialTheme.colorScheme.tertiary
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-        )
-    }
-
-    Box(
+    PmclCard(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(gradient)
-            .pressScale(pressed && enabled)  // 按下缩放反馈
-            .clickable(
+            .heightIn(min = 88.dp)
+            .pressScale(pressed && enabled),
+        slot = cardSlotId("launch.version", versionId),
+        slotLabel = versionId
+    ) {
+        Column(Modifier.fillMaxWidth().clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple(),
                 enabled = enabled
             ) { onLaunch() }
-    ) {
-        Column(Modifier.padding(12.dp).fillMaxSize()) {
+            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)) {
             // 顶行：显示名 + modloader 标签 + 操作菜单
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(displayName,
-                         color = Color.White,
-                         fontWeight = FontWeight.Bold,
-                         fontSize = 15.sp,
-                         maxLines = 1)
+                         style = MaterialTheme.typography.titleSmall,
+                         fontWeight = FontWeight.SemiBold,
+                         maxLines = 1,
+                         overflow = TextOverflow.Ellipsis)
                     // 若有自定义名称，则在下方用小字显示真实版本 ID
                     if (customLabel != null && customLabel.isNotEmpty() && customLabel != versionId) {
                         Text(versionId,
-                             color = Color.White.copy(alpha = 0.7f),
-                             fontSize = 10.sp,
-                             maxLines = 1)
+                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                             style = MaterialTheme.typography.labelSmall,
+                             maxLines = 1,
+                             overflow = TextOverflow.Ellipsis)
                     }
-                }
-                if (modLoaderHint != null) {
-                    Surface(
-                        color = Color.White.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(modLoaderHint,
-                             color = Color.White,
-                             fontSize = 10.sp,
-                             fontWeight = FontWeight.Medium,
-                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                    }
-                    Spacer(Modifier.width(4.dp))
                 }
                 // 操作菜单触发按钮（⋯）
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Text("⋯",
-                             color = Color.White.copy(alpha = 0.9f),
+                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                              fontSize = 16.sp,
                              fontWeight = FontWeight.Bold)
                     }
@@ -1741,28 +1724,27 @@ private fun PinnedTile(
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            // 底行：状态文案 / 上次游玩时间
+            // 底行：游戏加载器和最近游玩时间；不可启动时显示原因。
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.PlayArrow, null,
-                     tint = Color.White, modifier = Modifier.size(13.dp))
+                     tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                     modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 val stateText = when {
                     !launchable -> I18n.t("launch.tile_invalid")
                     !hasAccount -> I18n.t("launch.no_account")
-                    else -> I18n.t("launch.click_to_launch")
+                    else -> listOfNotNull(
+                        modLoaderHint,
+                        lastPlayedTime?.takeIf { it > 0 }?.let {
+                            I18n.t("launch.last_played", formatRelative.format(Date(it)))
+                        }
+                    ).joinToString(" · ").ifBlank { I18n.t("launch.click_to_launch") }
                 }
                 Text(stateText,
-                     color = Color.White.copy(alpha = 0.95f),
-                     fontSize = 11.sp,
-                     modifier = Modifier.weight(1f))
-                // 右下角显示上次游玩时间
-                if (lastPlayedTime != null && lastPlayedTime > 0) {
-                    Text(I18n.t("launch.last_played", formatRelative.format(Date(lastPlayedTime))),
-                         color = Color.White.copy(alpha = 0.8f),
-                         fontSize = 10.sp,
-                         maxLines = 1)
-                }
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     style = MaterialTheme.typography.labelSmall,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1847,19 +1829,13 @@ private fun RecentVersionRow(
     versionId: String,
     lastPlayedTime: Long?,
     formatRelative: SimpleDateFormat,
-    gameRunning: Boolean,
     hasAccount: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
     onLaunch: () -> Unit
 ) {
     val canLaunch = hasAccount
-    val versionSlot = cardSlotId("launch.version", versionId)
-    Surface(
-        onClick = onClick,
-        color = cardSlotContainer(versionSlot, glassSurfaceVariantColor()),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).cardSlot(versionSlot, versionId)
-    ) {
+    LaunchVersionCard(selected, onClick, versionId) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Refresh, null,
@@ -1870,7 +1846,7 @@ private fun RecentVersionRow(
                 Text(versionId,
                      style = MaterialTheme.typography.bodyMedium,
                      fontWeight = FontWeight.SemiBold,
-                     maxLines = 1)
+                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (lastPlayedTime != null && lastPlayedTime > 0) {
                     Text(I18n.t("launch.last_played_full", formatRelative.format(Date(lastPlayedTime))),
                          style = MaterialTheme.typography.labelSmall,
@@ -1886,6 +1862,23 @@ private fun RecentVersionRow(
             }
         }
     }
+}
+
+@Composable
+private fun LaunchVersionCard(
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    versionId: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    PmclCard(
+        modifier = Modifier.fillMaxWidth().semantics { selected = isSelected },
+        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        onClick = onClick,
+        slot = versionId?.let { cardSlotId("launch.version", it) }.orEmpty(),
+        slotLabel = versionId.orEmpty(),
+        content = content
+    )
 }
 
 /**
@@ -1935,11 +1928,10 @@ private fun LaunchInstanceRow(
     enabled: Boolean,
     onLaunch: () -> Unit
 ) {
-    val instanceSlot = cardSlotId("launch.instance", info.getName())
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).cardSlot(instanceSlot, info.getName()),
-        shape = RoundedCornerShape(8.dp),
-        color = cardSlotContainer(instanceSlot, MaterialTheme.colorScheme.surfaceVariant)
+    PmclCard(
+        modifier = Modifier.fillMaxWidth(),
+        slot = cardSlotId("launch.instance", info.getName()),
+        slotLabel = info.getName()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -1957,7 +1949,8 @@ private fun LaunchInstanceRow(
                     info.getName(),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val loader = info.getLoader().orEmpty()
                 val loaderVersion = info.getLoaderVersion().orEmpty()
@@ -2013,51 +2006,24 @@ private fun LocalVersionRow(
         vm.preferences.getVersionSettings(info.getId()).displayName.ifBlank { info.getId() }
     }
     val canLaunch = info.isLaunchable() && hasAccount && !gameRunning
-    val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceVariant,
-        label = "rowBg"
-    )
-    Surface(onClick = onClick, color = bg, shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    LaunchVersionCard(selected, onClick, info.getId()) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(displayName,
-                         style = MaterialTheme.typography.bodyLarge,
-                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold)
-                    if (info.getInheritsFrom() != null) {
-                        Spacer(Modifier.width(6.dp))
-                        // 继承标签：纯展示，不可点击
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(I18n.t("launch.inherits", info.getInheritsFrom()),
-                                 style = MaterialTheme.typography.labelSmall,
-                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("jar  json",
-                         style = MaterialTheme.typography.labelSmall,
-                         color = MaterialTheme.colorScheme.outline)
-                    val mainClass = info.getMainClass()
-                    if (mainClass != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(mainClass.substringAfterLast('.'),
-                             style = MaterialTheme.typography.labelSmall,
-                             color = MaterialTheme.colorScheme.outline)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    if (info.getLastModified() > 0) {
-                        Text(format.format(Date(info.getLastModified())),
-                             style = MaterialTheme.typography.labelSmall,
-                             color = MaterialTheme.colorScheme.outline)
-                    }
-                }
+                Text(displayName,
+                     style = MaterialTheme.typography.titleSmall,
+                     fontWeight = FontWeight.SemiBold,
+                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val metadata = listOfNotNull(
+                    if (!info.isLaunchable()) I18n.t("launch.tile_invalid") else null,
+                    inferModLoader(info),
+                    info.getInheritsFrom()?.let { I18n.t("launch.inherits", it) },
+                    info.getLastModified().takeIf { it > 0 }?.let { format.format(Date(it)) }
+                ).joinToString(" · ")
+                if (metadata.isNotBlank()) Text(metadata,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onSettings) {
                 Icon(Icons.Filled.Settings, I18n.t("version_settings.open"),
@@ -2091,12 +2057,10 @@ private fun RemoteVersionRow(
     installed: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer
-             else MaterialTheme.colorScheme.surface
-    Surface(onClick = onClick, color = bg, shape = RoundedCornerShape(6.dp),
-            modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    LaunchVersionCard(selected, onClick) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(id, style = MaterialTheme.typography.bodySmall,
+                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                  modifier = Modifier.weight(1f))
             if (installed) {
                 Surface(
@@ -2131,19 +2095,209 @@ private fun RemoteVersionRow(
 }
 
 @Composable
+fun PlayerAccountCornerCard(
+    vm: LauncherViewModel,
+    modifier: Modifier = Modifier
+) {
+    val account by vm.account.collectAsState()
+    val accounts by vm.accounts.collectAsState()
+    var expanded by remember { mutableStateOf(false) }
+    val avatarHoverInteraction = remember { MutableInteractionSource() }
+    val cardHoverInteraction = remember { MutableInteractionSource() }
+    val avatarHovered by avatarHoverInteraction.collectIsHoveredAsState()
+    val cardHovered by cardHoverInteraction.collectIsHoveredAsState()
+    val hovered = avatarHovered || cardHovered
+    val latestHovered by rememberUpdatedState(hovered)
+    var showCard by remember { mutableStateOf(false) }
+    LaunchedEffect(hovered) {
+        if (hovered) {
+            showCard = true
+        } else {
+            kotlinx.coroutines.delay(220)
+            if (!latestHovered) showCard = false
+        }
+    }
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier
+            .height(48.dp)
+            .wrapContentWidth(align = Alignment.End, unbounded = true)
+    ) {
+        val avatarUrls = account?.avatarUrls?.toList().orEmpty()
+        AnimatedVisibility(
+            visible = showCard,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 40.dp),
+            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+        ) {
+            Box(
+                Modifier
+                    .width(282.dp)
+                    .height(48.dp)
+                    .clip(shape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF202824), Color(0xFF111916), Color(0xFF1A211E))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
+                    .hoverable(cardHoverInteraction)
+                    .clickable { expanded = true }
+            ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val center = androidx.compose.ui.geometry.Offset(size.width * 1.03f, size.height * 0.5f)
+                        listOf(28.dp, 48.dp, 68.dp).forEachIndexed { index, radius ->
+                            drawCircle(
+                                color = Color(0xFF78D99A).copy(alpha = 0.18f - index * 0.04f),
+                                radius = radius.toPx(),
+                                center = center,
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            account?.getUsername()?.takeIf { it.isNotBlank() } ?: "未登录",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (account?.isGenuine() == true) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = Color(0xFF8BE0A8),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    "正版验证",
+                                    color = Color(0xFFB7E9C5),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                        Icon(
+                            Icons.Filled.KeyboardArrowRight,
+                            contentDescription = "切换账号",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .size(48.dp)
+                .clip(CircleShape)
+                .border(1.5.dp, Color.Black, CircleShape)
+                .hoverable(avatarHoverInteraction)
+                .clickable { expanded = true }
+        ) {
+            if (avatarUrls.isNotEmpty()) {
+                AvatarImage(avatarUrls, size = 48.dp, shape = CircleShape)
+            } else {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Icon(
+                        Icons.Filled.AccountCircle,
+                        contentDescription = I18n.t("launch.default_avatar"),
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .size(48.dp)
+        ) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                accounts.forEach { savedAccount ->
+                    val isCurrent = savedAccount.uuid == account?.uuid
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(savedAccount.username)
+                                Text(
+                                    when (savedAccount.type) {
+                                        com.pmcl.core.auth.Account.AccountType.OFFLINE -> "离线账号"
+                                        com.pmcl.core.auth.Account.AccountType.MICROSOFT -> "微软账号"
+                                        com.pmcl.core.auth.Account.AccountType.YGGDRASIL -> "皮肤站账号"
+                                        com.pmcl.core.auth.Account.AccountType.GITHUB -> "GitHub 账号"
+                                        null -> ""
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        leadingIcon = {
+                            val urls = savedAccount.avatarUrls.toList()
+                            if (urls.isNotEmpty()) AvatarImage(urls, size = 32.dp)
+                            else Icon(Icons.Filled.AccountCircle, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            if (isCurrent) Icon(Icons.Filled.Check, contentDescription = "当前账号")
+                        },
+                        enabled = !isCurrent,
+                        onClick = {
+                            expanded = false
+                            vm.switchAccount(savedAccount.uuid)
+                        }
+                    )
+                }
+                if (accounts.isNotEmpty()) HorizontalDivider()
+                if (accounts.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text(I18n.t("launch.microsoft_login")) },
+                        leadingIcon = { Icon(Icons.Filled.AccountCircle, contentDescription = null) },
+                        onClick = {
+                            expanded = false
+                            vm.requestMicrosoftLogin()
+                        }
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(I18n.t("launch.account")) },
+                    leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        vm.requestNavigation("accounts")
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun AccountCard(account: com.pmcl.core.auth.Account?, vm: LauncherViewModel) {
     // 初始值从持久化读取，避免每次打开页面重置为 Steve
     var username by remember { mutableStateOf(vm.lastOfflineUsername().ifBlank { "Steve" }) }
-    Card(Modifier.fillMaxWidth().glassCardBorder().cardSlot("launch.account", "启动 · 账户"), colors = cardSlotColors("launch.account"), elevation = glassCardElevation()) {
+    PmclCard(modifier = Modifier.fillMaxWidth(), slot = "launch.account", slotLabel = "启动 · 账户") {
         Column(Modifier.padding(16.dp)) {
             Text(I18n.t("launch.account"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             if (account != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 头像
-                    val avatarUrl = account.getAvatarUrl() ?: ""
-                    if (avatarUrl.isNotEmpty()) {
-                        AvatarImage(avatarUrl)
+                    val avatarUrls = account.avatarUrls.toList()
+                    if (avatarUrls.isNotEmpty()) {
+                        AvatarImage(avatarUrls)
                     } else {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -2154,8 +2308,9 @@ private fun AccountCard(account: com.pmcl.core.auth.Account?, vm: LauncherViewMo
                         }
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(account.getUsername(), fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.weight(1f)) {
+                        Text(account.getUsername(), fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             when (account.getType()) {
                                 com.pmcl.core.auth.Account.AccountType.OFFLINE -> "离线账号"
@@ -2179,7 +2334,7 @@ private fun AccountCard(account: com.pmcl.core.auth.Account?, vm: LauncherViewMo
             )
             Spacer(Modifier.height(8.dp))
             var showAuthServer by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.loginOffline(username) }, enabled = username.isNotBlank()) {
                     Text(I18n.t("launch.offline_login"))
                 }
@@ -2198,29 +2353,52 @@ private fun AccountCard(account: com.pmcl.core.auth.Account?, vm: LauncherViewMo
     }
 }
 
-/** 启动页账号头像（40dp，带 LRU 内存缓存） */
+/** 启动页账号头像（LRU 内存缓存 + 跨会话磁盘缓存） */
 private val launchAvatarCache = com.pmcl.ui.util.LruImageCache()
 
 @Composable
-private fun AvatarImage(url: String) {
-    var image by remember(url) { mutableStateOf(launchAvatarCache.get(url)) }
-    LaunchedEffect(url) {
-        if (url.isEmpty()) { image = null; return@LaunchedEffect }
-        launchAvatarCache.get(url)?.let { image = it; return@LaunchedEffect }
-        // 已知失败的 URL 不重试，避免每次重组都重新下载
-        if (launchAvatarCache.isKnownFailed(url)) { image = null; return@LaunchedEffect }
-        withContext(Dispatchers.IO) {
-            try {
-                if (url.isNullOrBlank()) return@withContext
-                val bytes = com.pmcl.ui.util.SafeUrlFetcher.fetchBytes(url, allowPrivateLan = true)
-                val bmp = decodeSampledBitmap(bytes, 128) ?: throw IllegalStateException("decode failed")
-                launchAvatarCache.put(url, bmp)
-                image = bmp
-            } catch (_: Throwable) {
-                // 下载/解码失败：标记为已知失败，下次不重试
-                launchAvatarCache.markFailed(url)
-                image = null
+private fun AvatarImage(
+    urls: List<String>,
+    size: Dp = 40.dp,
+    shape: Shape = RoundedCornerShape(12.dp)
+) {
+    val cacheKey = remember(urls) { urls.joinToString("|") }
+    var image by remember(cacheKey) {
+        mutableStateOf(urls.firstNotNullOfOrNull(launchAvatarCache::get))
+    }
+    LaunchedEffect(cacheKey) {
+        if (urls.isEmpty()) { image = null; return@LaunchedEffect }
+        urls.firstNotNullOfOrNull(launchAvatarCache::get)?.let {
+            image = it
+            return@LaunchedEffect
+        }
+        image = withContext(Dispatchers.IO) {
+            var lastError: Exception? = null
+            for (url in urls) {
+                launchAvatarCache.get(url)?.let { return@withContext it }
+                if (launchAvatarCache.isKnownFailed(url)) continue
+                try {
+                    var bytes = com.pmcl.ui.util.DiskImageCache.readBytes(url)
+                    var bitmap = bytes?.let { decodeSampledBitmap(it, 128) }
+                    if (bitmap == null) {
+                        bytes = com.pmcl.ui.util.SafeUrlFetcher.fetchBytes(url, allowPrivateLan = false)
+                        bitmap = decodeSampledBitmap(bytes, 128)
+                            ?: throw java.io.IOException("Avatar image decode failed")
+                        com.pmcl.ui.util.DiskImageCache.writeBytes(url, bytes)
+                    }
+                    launchAvatarCache.put(url, bitmap)
+                    return@withContext bitmap
+                } catch (e: Exception) {
+                    launchAvatarCache.markFailed(url)
+                    lastError = e
+                }
             }
+            if (lastError != null) {
+                System.err.println(
+                    "[AccountAvatar] All ${urls.size} avatar sources failed: ${lastError?.javaClass?.simpleName}"
+                )
+            }
+            null
         }
     }
     val bmp = image
@@ -2228,15 +2406,15 @@ private fun AvatarImage(url: String) {
         Image(
             bitmap = bmp,
             contentDescription = I18n.t("launch.avatar"),
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+            modifier = Modifier.size(size).clip(shape)
         )
     } else {
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.size(40.dp)
+            shape = shape,
+            modifier = Modifier.size(size)
         ) {
-            Icon(Icons.Filled.Star, I18n.t("common.loading"), modifier = Modifier.padding(10.dp))
+            Icon(Icons.Filled.Star, I18n.t("common.loading"), modifier = Modifier.padding(size / 4))
         }
     }
 }

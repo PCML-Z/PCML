@@ -615,24 +615,32 @@ fun LauncherViewModel.refreshResourcePacks() {
 
 fun LauncherViewModel.enableResourcePack(pack: ResourcePackManager.Pack) {
     scope.launch {
+        val feedbackGeneration =
+            beginContentToggleFeedback(ContentToggleKind.RESOURCE_PACK, pack.name, enabled = true)
         try {
             withContext(Dispatchers.IO) { resourcePackManager().enable(pack.name) }
             _status.value = I18n.t("status.resource_pack_enabled", pack.name)
             refreshResourcePacks()
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.enable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }
 
 fun LauncherViewModel.disableResourcePack(pack: ResourcePackManager.Pack) {
     scope.launch {
+        val feedbackGeneration =
+            beginContentToggleFeedback(ContentToggleKind.RESOURCE_PACK, pack.name, enabled = false)
         try {
             withContext(Dispatchers.IO) { resourcePackManager().disable(pack.name) }
             _status.value = I18n.t("status.resource_pack_disabled", pack.name)
             refreshResourcePacks()
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.disable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }
@@ -815,24 +823,32 @@ fun LauncherViewModel.refreshShaderPacks() {
 
 fun LauncherViewModel.enableShaderPack(pack: ShaderPackManager.ShaderPack) {
     scope.launch {
+        val feedbackGeneration =
+            beginContentToggleFeedback(ContentToggleKind.SHADER, pack.name, enabled = true)
         try {
             withContext(Dispatchers.IO) { shaderPackManager().enable(pack.name) }
             _status.value = I18n.t("status.shader_pack_enabled", pack.name)
             refreshShaderPacks()
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.enable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }
 
 fun LauncherViewModel.disableShaderPack(pack: ShaderPackManager.ShaderPack) {
     scope.launch {
+        val feedbackGeneration =
+            beginContentToggleFeedback(ContentToggleKind.SHADER, pack.name, enabled = false)
         try {
             withContext(Dispatchers.IO) { shaderPackManager().disable(pack.name) }
             _status.value = I18n.t("status.shader_pack_disabled", pack.name)
             refreshShaderPacks()
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.disable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }
@@ -1241,30 +1257,36 @@ fun LauncherViewModel.deleteDatapack(pack: DatapackManager.Datapack) {
 
 fun LauncherViewModel.enableDatapack(pack: DatapackManager.Datapack) {
     scope.launch {
+        val world = _selectedDatapackWorld.value ?: return@launch
+        val feedbackGeneration =
+            beginContentToggleFeedback(ContentToggleKind.DATAPACK, pack.name, enabled = true)
         try {
-            _selectedDatapackWorld.value?.let { w ->
-                withContext(Dispatchers.IO) { core.datapacks().enable(w.dir, pack.name) }
-                _status.value = I18n.t("status.datapack_enabled", pack.name)
-                val list = withContext(Dispatchers.IO) { core.datapacks().list(w.dir) }
-                _datapacks.value = list
-            }
+            withContext(Dispatchers.IO) { core.datapacks().enable(world.dir, pack.name) }
+            _status.value = I18n.t("status.datapack_enabled", pack.name)
+            val list = withContext(Dispatchers.IO) { core.datapacks().list(world.dir) }
+            _datapacks.value = list
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.enable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }
 
 fun LauncherViewModel.disableDatapack(pack: DatapackManager.Datapack) {
     scope.launch {
+        val world = _selectedDatapackWorld.value ?: return@launch
+        val feedbackGeneration =
+            beginContentToggleFeedback(ContentToggleKind.DATAPACK, pack.name, enabled = false)
         try {
-            _selectedDatapackWorld.value?.let { w ->
-                withContext(Dispatchers.IO) { core.datapacks().disable(w.dir, pack.name) }
-                _status.value = I18n.t("status.datapack_disabled", pack.name)
-                val list = withContext(Dispatchers.IO) { core.datapacks().list(w.dir) }
-                _datapacks.value = list
-            }
+            withContext(Dispatchers.IO) { core.datapacks().disable(world.dir, pack.name) }
+            _status.value = I18n.t("status.datapack_disabled", pack.name)
+            val list = withContext(Dispatchers.IO) { core.datapacks().list(world.dir) }
+            _datapacks.value = list
+            finishContentToggleFeedback(feedbackGeneration, succeeded = true)
         } catch (e: Throwable) {
             _status.value = I18n.t("status.disable_failed", e.message ?: I18n.t("common.unknown"))
+            finishContentToggleFeedback(feedbackGeneration, succeeded = false)
         }
     }
 }

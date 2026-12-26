@@ -979,7 +979,7 @@ fun LauncherViewModel.launch(
                 kernelId.ifEmpty { null }
             ) { onGameProcessStarted() }
             // 进程已提交启动：释放准备锁，允许再开另一实例
-            launchPreparing.set(false)
+            launchPreparing.value = false
             // 使用可取消等待替代 future.join()（join 不可中断，协程取消时线程持续阻塞）
             val exitCode = awaitCancellableFuture(future)
             if (exitCode == com.pmcl.core.launch.LaunchManager.EXIT_DETACHED) {
@@ -1073,7 +1073,7 @@ fun LauncherViewModel.launch(
             }
         } finally {
             // 准备失败或提前 return 时也要释放；成功路径已在 launchAsync 后释放
-            launchPreparing.set(false)
+            launchPreparing.value = false
             _instanceLaunching.value = null
             // 确保 recordEnd 被调用：即使 launchAsync 抛异常也要记录时长
             if (timeTracked) {

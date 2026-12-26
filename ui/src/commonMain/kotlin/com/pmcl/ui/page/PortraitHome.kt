@@ -80,9 +80,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.pmcl.core.i18n.I18n
 import com.pmcl.ui.animation.LocalPortrait
-import com.pmcl.ui.animation.LocalPortraitOwnsTitle
+import com.pmcl.ui.animation.IslandPage
+import com.pmcl.ui.animation.LauncherIslandTitle
+import com.pmcl.ui.animation.LocalPageTitleProvided
 import com.pmcl.ui.animation.MotionTokens
 import com.pmcl.ui.animation.PortraitStage
+import com.pmcl.ui.animation.islandPageFor
 import com.pmcl.ui.navigation.NavDestination
 import com.pmcl.ui.navigation.PmclIcons
 import com.pmcl.ui.navigation.SecondarySection
@@ -241,6 +244,8 @@ private fun PortraitHomeBody(vm: LauncherViewModel, onDock: (NavDestination) -> 
     val account by vm.account.collectAsState()
     val name = account?.username?.takeIf { it.isNotBlank() } ?: I18n.t("portrait.no_account")
     Column(Modifier.fillMaxSize()) {
+        LauncherIslandTitle(I18n.t("nav.launch"), page = IslandPage.Launch)
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -288,14 +293,16 @@ private fun <T> PortraitPageBody(
             subtitle = I18n.t("portrait.version_line", vm.core.launcherVersion()),
             groups = portraitGroups(snap.sections),
             onBack = onBack,
-            onOpen = onSelectSection
+            onOpen = onSelectSection,
+            page = IslandPage.Settings
         )
         atRoot && snap.dock == NavDestination.Accounts -> PortraitGroupedIndex(
             title = snap.title,
             subtitle = null,
             groups = listOf(I18n.t("portrait.group.account") to snap.sections),
             onBack = onBack,
-            onOpen = onSelectSection
+            onOpen = onSelectSection,
+            page = IslandPage.Accounts
         )
         atRoot && snap.dock == NavDestination.Download -> PortraitResourceHub(
             vm = vm,
@@ -311,11 +318,13 @@ private fun <T> PortraitPageBody(
             PortraitBigHeader(
                 title = when {
                     marketTitle != null -> I18n.t(marketTitle)
+                    snap.dock == NavDestination.Servers && atRoot -> I18n.t("servers.title")
                     section != null -> I18n.t(section.labelKey)
                     else -> snap.title
                 },
                 subtitle = null,
-                onBack = onBack
+                onBack = onBack,
+                page = islandPageFor(snap.dock, snap.sectionId)
             )
             Spacer(Modifier.height(8.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -328,7 +337,7 @@ private fun <T> PortraitPageBody(
                         background = Color.Transparent
                     )
                 ) {
-                    CompositionLocalProvider(LocalPortraitOwnsTitle provides true) {
+                    CompositionLocalProvider(LocalPageTitleProvided provides true) {
                         page(snap.payload, snap.sectionId)
                     }
                 }

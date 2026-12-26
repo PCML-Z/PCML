@@ -1,4 +1,5 @@
 package com.pmcl.ui.page
+import com.pmcl.ui.widget.islandPageClearance
 import com.pmcl.ui.widget.pmclVerticalScroll
 import com.pmcl.ui.widget.pmclHorizontalScroll
 
@@ -65,6 +66,7 @@ import com.pmcl.core.agent.LocalModelScan
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.migration.GameDriveRelocation
 import com.pmcl.ui.animation.TypewriterTitle
+import com.pmcl.ui.animation.LocalSettingsToggleFeedback
 import com.pmcl.ui.theme.LocalThemeState
 import com.pmcl.ui.theme.installedLauncherFonts
 import com.pmcl.ui.theme.cardSlot
@@ -85,6 +87,25 @@ import com.pmcl.ui.viewmodel.setVersionIsolation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+internal fun SettingsIslandSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val reportToggle = LocalSettingsToggleFeedback.current
+    Switch(
+        checked = checked,
+        onCheckedChange = {
+            onCheckedChange(it)
+            reportToggle?.invoke(it)
+        },
+        modifier = modifier,
+        enabled = enabled
+    )
+}
 
 @Composable
 fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
@@ -134,10 +155,8 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         "mio" -> "settings.section.mio"
         "network" -> "settings.section.network"
         "updates" -> "settings.section.updates"
-        "system" -> "settings.section.system"
         "about" -> "settings.section.about"
         "feedback" -> "settings.section.feedback"
-        "licenses" -> "settings.section.licenses"
         "kernels" -> "settings.section.kernels"
         "extensions" -> "settings.section.extensions"
         else -> "settings.section.launcher"
@@ -168,6 +187,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         Column(
             Modifier
                 .fillMaxSize()
+                .islandPageClearance()
                 .padding(if (com.pmcl.ui.animation.LocalPortrait.current) 0.dp else 16.dp)
         ) {
             TypewriterTitle(I18n.t("settings.section.cards"))
@@ -187,6 +207,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         Column(
             Modifier
                 .fillMaxSize()
+                .islandPageClearance()
                 .padding(if (com.pmcl.ui.animation.LocalPortrait.current) 0.dp else 16.dp)
         ) {
             TypewriterTitle(I18n.t("settings.section.pairing"))
@@ -198,12 +219,17 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         return
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(if (com.pmcl.ui.animation.LocalPortrait.current) 0.dp else 16.dp)
-            .pmclVerticalScroll(rememberScrollState())
+    CompositionLocalProvider(
+        LocalSettingsToggleFeedback provides { enabled ->
+            vm.showSettingsToggleFeedback(I18n.t(sectionTitleKey), enabled)
+        }
     ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(if (com.pmcl.ui.animation.LocalPortrait.current) 0.dp else 16.dp)
+                .pmclVerticalScroll(rememberScrollState())
+        ) {
         TypewriterTitle(I18n.t(sectionTitleKey))
         Spacer(Modifier.height(16.dp))
 
@@ -275,7 +301,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.agentSettingAnchor(vm, "forceG1"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = forceG1, onCheckedChange = { forceG1 = it; pref.setForceG1Gc(it) })
+                    SettingsIslandSwitch(checked = forceG1, onCheckedChange = { forceG1 = it; pref.setForceG1Gc(it) })
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(I18n.t("settings.force_g1"))
@@ -287,7 +313,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.agentSettingAnchor(vm, "aikar"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = useAikar, onCheckedChange = { useAikar = it; pref.setUseAikarFlags(it) })
+                    SettingsIslandSwitch(checked = useAikar, onCheckedChange = { useAikar = it; pref.setUseAikarFlags(it) })
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(I18n.t("settings.aikar"))
@@ -417,7 +443,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         Spacer(Modifier.height(16.dp))
         ThemeSectionCard(I18n.t("settings.theme.color"), "settings.theme.color") {
                 Row(Modifier.agentSettingAnchor(vm, "followSystem"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = themeState.followSystem,
                         onCheckedChange = { v -> vm.setFollowSystemTheme(v, themeState) }
                     )
@@ -431,7 +457,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.agentSettingAnchor(vm, "dark"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = themeState.useDark,
                         enabled = !themeState.followSystem,
                         onCheckedChange = { v -> vm.onThemeModeChanged(v, themeState) }
@@ -495,7 +521,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 Spacer(Modifier.height(12.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = themeState.dynamicColor,
                         onCheckedChange = { v ->
                             themeState.enableDynamicColor(v)
@@ -568,7 +594,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         ThemeSectionCard(I18n.t("settings.theme.background"), "settings.theme.background") {
                 val parallaxBg by vm.parallaxBackground.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "parallax"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = parallaxBg,
                         onCheckedChange = { v -> vm.setParallaxBackground(v) }
                     )
@@ -648,6 +674,8 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                             }
                         }
                     )
+                    Spacer(Modifier.height(12.dp))
+                    PexelsBackgroundRecommend()
                 }
                 if (customBgType == "video") {
                     Spacer(Modifier.height(8.dp))
@@ -694,7 +722,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         ThemeSectionCard(I18n.t("settings.theme.effects"), "settings.theme.effects") {
                 val materialOn by vm.materialTheme.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "material"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = materialOn,
                         onCheckedChange = { v -> vm.setMaterialTheme(v) }
                     )
@@ -761,7 +789,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 val liveGlassOn by vm.liveWallpaperGlass.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "liveGlass"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = liveGlassOn,
                         onCheckedChange = { v -> vm.setLiveWallpaperGlass(v) }
                     )
@@ -805,7 +833,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 val glassOn by vm.glassTheme.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "glass"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = glassOn,
                         onCheckedChange = { v -> vm.setGlassTheme(v) }
                     )
@@ -823,7 +851,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 val lockscreenOn by vm.lockscreenLaunchTheme.collectAsState()
                 Row(Modifier.agentSettingAnchor(vm, "lockscreen"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = lockscreenOn,
                         onCheckedChange = { v -> vm.setLockscreenLaunchTheme(v) }
                     )
@@ -963,7 +991,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 var alwaysScrollbars by remember { mutableStateOf(pref.isAlwaysShowScrollbars()) }
                 var scrollbarsOnScroll by remember { mutableStateOf(pref.isShowScrollbarsOnScroll()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = alwaysScrollbars,
                         onCheckedChange = { v ->
                             alwaysScrollbars = v
@@ -986,7 +1014,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = scrollbarsOnScroll,
                         onCheckedChange = { v ->
                             scrollbarsOnScroll = v
@@ -1022,7 +1050,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 val musicOverlayVideo by vm.musicOverlayVideoEnabled.collectAsState()
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = musicOverlayVideo,
                         onCheckedChange = { vm.setMusicOverlayVideoEnabled(it) }
                     )
@@ -1037,7 +1065,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = parseKuaishou,
                         onCheckedChange = { v ->
                             parseKuaishou = v
@@ -1049,7 +1077,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = parseDouyin,
                         onCheckedChange = { v ->
                             parseDouyin = v
@@ -1061,7 +1089,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = parseYoutube,
                         onCheckedChange = { v ->
                             parseYoutube = v
@@ -1078,7 +1106,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 val portraitMode by vm.portraitModeEnabled.collectAsState()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = portraitMode,
                         onCheckedChange = { vm.setPortraitModeEnabled(it) }
                     )
@@ -1096,7 +1124,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 // 无边框窗口模式
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = borderless,
                         onCheckedChange = { v ->
                             borderless = v
@@ -1117,7 +1145,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 // Java 版本兼容（降级兜底）
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = javaDowngrade,
                         onCheckedChange = { v ->
                             javaDowngrade = v
@@ -1134,7 +1162,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = java27Compat,
                         onCheckedChange = { v ->
                             java27Compat = v
@@ -1156,7 +1184,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
                 // 启动页滑块布局
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = segmentedLaunch,
                         onCheckedChange = { v ->
                             segmentedLaunch = v
@@ -1178,7 +1206,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 // 预判启动：贝叶斯模型预测最可能的版本，进入启动页时后台预热资源
                 var predictiveLaunch by remember { mutableStateOf(pref.isPredictiveLaunch()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = predictiveLaunch,
                         onCheckedChange = { v ->
                             predictiveLaunch = v
@@ -1201,7 +1229,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
                 val showHud by vm.perfHudVisible.collectAsState()
                 val hudMetrics by vm.perfHudMetrics.collectAsState()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = showHud,
                         onCheckedChange = { v -> vm.setPerfHudVisible(v) }
                     )
@@ -1249,32 +1277,6 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
         NetworkConfigCard(vm, pref)
         }
 
-        if (sectionId == "system") {
-        // 系统信息
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
-            Column(Modifier.padding(16.dp)) {
-                Text(I18n.t("settings.system_info"), style = MaterialTheme.typography.titleSmall,
-                     fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(vm.systemInfo,
-                     style = MaterialTheme.typography.bodySmall,
-                     color = MaterialTheme.colorScheme.outline)
-                Spacer(Modifier.height(8.dp))
-                Text(I18n.t("settings.work_dir_value", vm.config.getWorkDir()),
-                     style = MaterialTheme.typography.bodySmall,
-                     color = MaterialTheme.colorScheme.outline)
-
-                // HECT-MI 唯一产品识别码
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(12.dp))
-                HectMiCard(vm)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        DataImportSection(vm)
-        }
-
         if (sectionId == "updates") {
         // GitHub Release 同步更新
         GithubSyncCard(vm, pref)
@@ -1292,10 +1294,6 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
 
         if (sectionId == "feedback") {
             FeedbackSection()
-        }
-
-        if (sectionId == "licenses") {
-        LicensesAndAgreementsSection()
         }
 
         if (sectionId == "kernels") {
@@ -1325,6 +1323,7 @@ fun SettingsPage(vm: LauncherViewModel, sectionId: String = "launcher") {
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1351,7 +1350,7 @@ private fun GithubSyncCard(vm: LauncherViewModel, pref: com.pmcl.core.preference
             Spacer(Modifier.height(12.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = syncEnabled, onCheckedChange = {
+                SettingsIslandSwitch(checked = syncEnabled, onCheckedChange = {
                     if (it && repoInput.trim() != pref.getGithubRepo()) {
                         repoError = !vm.setGithubRepo(repoInput)
                     }
@@ -1577,9 +1576,9 @@ private fun AccountRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 头像
-        val avatarUrl = account.getAvatarUrl() ?: ""
-        if (avatarUrl.isNotEmpty()) {
-            DeveloperAvatar(avatarUrl, account.getUsername())
+        val avatarUrls = account.avatarUrls.toList()
+        if (avatarUrls.isNotEmpty()) {
+            DeveloperAvatar(avatarUrls, account.getUsername())
         } else {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1765,15 +1764,46 @@ private fun ReleaseAnnouncementItem(
     }
 }
 
+/** 自定义背景：先打开 Pexels 登录页，再打开壁纸推荐。图片由用户在 Pexels 下载后自行选择。 */
+@Composable
+private fun PexelsBackgroundRecommend() {
+    var loginOpened by remember { mutableStateOf(false) }
+    Text(I18n.t("settings.custom_bg_pexels"), fontWeight = FontWeight.Medium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        I18n.t("settings.custom_bg_pexels_desc"),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.outline
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = {
+            java.awt.Desktop.getDesktop().browse(java.net.URI("https://www.pexels.com/zh-cn/"))
+            loginOpened = true
+        }) {
+            Text(I18n.t("settings.custom_bg_pexels_login"))
+        }
+        if (loginOpened) {
+            Button(onClick = {
+                java.awt.Desktop.getDesktop().browse(java.net.URI("https://www.pexels.com/zh-cn/search/wallpaper/"))
+            }) {
+                Text(I18n.t("settings.custom_bg_pexels_open"))
+            }
+        }
+    }
+}
+
 @Composable
 private fun AboutScreen(vm: LauncherViewModel) {
     val portrait = com.pmcl.ui.animation.LocalPortrait.current
     Column(verticalArrangement = Arrangement.spacedBy(if (portrait) 18.dp else 22.dp)) {
         AboutIdentity(vm)
         AboutBlock(I18n.t("about.version_info")) { VersionInfoBlock() }
+        AboutBlock(I18n.t("about.kernel")) { AboutKernelIntro() }
         ReleaseAnnouncementsCard(vm)
         AboutBlock(I18n.t("about.tech_stack")) { DependencyTable(techStackDeps()) }
         AboutBlock(I18n.t("about.open_source")) { DependencyTable(openSourceDeps()) }
+        AboutBlock(I18n.t("about.intellectual_property")) { IntellectualPropertyBlock() }
         Text(
             I18n.t("about.copyright"),
             style = MaterialTheme.typography.labelSmall,
@@ -1893,37 +1923,63 @@ private fun FeedbackSection() {
     }
 }
 
-/** 设置 → 许可证与协议：软件许可证 / 用户协议 / 免责协议 / 许可证冲突 */
-@Composable
-private fun LicensesAndAgreementsSection() {
-    var selected by remember { mutableStateOf(0) }
-    val tabs = listOf(
-        I18n.t("about.view_license"),
-        I18n.t("about.user_agreement"),
-        I18n.t("about.disclaimer"),
-        I18n.t("about.license.conflict_tab")
-    )
+private const val BuiltinKernelVersion = "26082303A"
 
-    Card(
-        modifier = Modifier.fillMaxWidth().glassCardBorder(),
-        colors = glassCardColors(),
-        elevation = glassCardElevation()
+@Composable
+private fun AboutKernelIntro() {
+    val info = remember { com.pmcl.core.LauncherBuildInfo.load() }
+    val unknown = I18n.t("about.ver.unknown")
+    val stack = info.framework().substringBefore("-").ifBlank { info.javaVersion() }
+    val rows = listOf(
+        I18n.t("about.kernel.stack") to stack,
+        I18n.t("about.kernel.version") to BuiltinKernelVersion,
+        I18n.t("about.kernel.built") to info.buildTimeUtc(),
+        I18n.t("about.kernel.runtime") to info.runtime()
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
     ) {
-        Column(Modifier.padding(16.dp)) {
-            com.pmcl.ui.animation.AnimatedSegmentedSelector(
-                items = tabs,
-                selectedIndex = selected,
-                onSelect = { selected = it },
-                modifier = Modifier.fillMaxWidth(),
-                fillWidth = true,
-                height = 36.dp
-            )
-            Spacer(Modifier.height(12.dp))
-            when (selected) {
-                0 -> LicenseDocumentPanel()
-                1 -> DocumentPanel(resourceName = "USER_AGREEMENT.txt")
-                2 -> DocumentPanel(resourceName = "DISCLAIMER.txt")
-                else -> LicenseConflictPanel()
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource("hcs_x_pro_2_icon.png"),
+                    contentDescription = I18n.t("kernel.builtin"),
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(
+                        I18n.t("kernel.builtin"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        I18n.t("about.kernel.role"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            rows.forEach { (label, value) ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        value.ifBlank { unknown },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -1939,7 +1995,7 @@ private fun VersionInfoBlock() {
         I18n.t("about.ver.channel.dev")
     }
     val rows = listOf(
-        I18n.t("about.ver.kernel") to "${I18n.t("kernel.builtin")}(26082303A)",
+        I18n.t("about.ver.kernel") to "${I18n.t("kernel.builtin")}($BuiltinKernelVersion)",
         I18n.t("about.ver.framework") to info.framework(),
         I18n.t("about.ver.runtime") to info.runtime(),
         I18n.t("about.ver.channel") to channel,
@@ -1986,21 +2042,37 @@ private data class TechDependency(
     val url: String,
 )
 
+private val developerAvatarCache = com.pmcl.ui.util.LruImageCache()
+
 @Composable
-private fun DeveloperAvatar(url: String, name: String) {
-    var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(url) {
-        if (url.isBlank()) {
-            image = null
-            return@LaunchedEffect
-        }
-        withContext(Dispatchers.IO) {
-            try {
-                val bytes = com.pmcl.ui.util.SafeUrlFetcher.fetchBytes(url, allowPrivateLan = false)
-                image = decodeSampledBitmap(bytes, 128)
-            } catch (_: Throwable) {
-                image = null
+private fun DeveloperAvatar(urls: List<String>, name: String) {
+    val cacheKey = remember(urls) { urls.joinToString("|") }
+    var image by remember(cacheKey) {
+        mutableStateOf(urls.firstNotNullOfOrNull(developerAvatarCache::get))
+    }
+    LaunchedEffect(cacheKey) {
+        image = withContext(Dispatchers.IO) {
+            var lastError: Exception? = null
+            for (url in urls) {
+                developerAvatarCache.get(url)?.let { return@withContext it }
+                if (developerAvatarCache.isKnownFailed(url)) continue
+                try {
+                    val bytes = com.pmcl.ui.util.SafeUrlFetcher.fetchBytes(url, allowPrivateLan = false)
+                    val bitmap = decodeSampledBitmap(bytes, 128)
+                        ?: throw java.io.IOException("Avatar image decode failed")
+                    developerAvatarCache.put(url, bitmap)
+                    return@withContext bitmap
+                } catch (e: Exception) {
+                    developerAvatarCache.markFailed(url)
+                    lastError = e
+                }
             }
+            if (lastError != null) {
+                System.err.println(
+                    "[AccountAvatar] All ${urls.size} avatar sources failed: ${lastError?.javaClass?.simpleName}"
+                )
+            }
+            null
         }
     }
     val bmp = image
@@ -2141,12 +2213,6 @@ private fun openSourceDeps() = listOf(
         url = "https://github.com/EasyTier/EasyTier"
     ),
     TechDependency(
-        name = "Axolotl Launcher",
-        copyright = "Copyright © 2026 Garbage Human Studio. Original backend Copyright © Rinth, Inc. and contributors.",
-        license = "GPL-3.0-only",
-        url = "https://github.com/Axolotl-Launcher/Axolotl"
-    ),
-    TechDependency(
         name = "LogShare",
         copyright = "Copyright © Aternos GmbH & ZeinkLab (2018–2024).",
         license = "Licensed under the MIT License.",
@@ -2154,7 +2220,32 @@ private fun openSourceDeps() = listOf(
     ),
 )
 
-/** 关于卡片中的依赖列表（技术栈 / 引用开源项目共用） */
+@Composable
+private fun IntellectualPropertyBlock() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                I18n.t("about.intellectual_property_body"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                I18n.t("about.intellectual_property_hcs"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** 关于卡片中的依赖列表。 */
 @Composable
 private fun DependencyTable(deps: List<TechDependency>) {
     Surface(
@@ -2333,7 +2424,7 @@ private fun ImeAgentCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(checked = enabled, onCheckedChange = {
+            SettingsIslandSwitch(checked = enabled, onCheckedChange = {
                 enabled = it
                 pref.setImeFixAgent(it)
             })
@@ -2457,7 +2548,7 @@ private fun MioOption(
 ) {
     Spacer(Modifier.height(12.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        SettingsIslandSwitch(checked = checked, onCheckedChange = onCheckedChange)
         Spacer(Modifier.width(8.dp))
         Column {
             Text(title, fontWeight = FontWeight.Medium)
@@ -2541,11 +2632,12 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
                 Text(I18n.t("settings.perf.mei_mode"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                Switch(
+                SettingsIslandSwitch(
                     checked = enabled,
                     onCheckedChange = { v ->
                         enabled = v
                         pref.setMioModeEnabled(v)
+                        if (v) vm.showMioModeOpenAnimation()
                     }
                 )
             }
@@ -2565,7 +2657,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1：JVM 激进参数
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1Jvm,
                         onCheckedChange = { v -> l1Jvm = v; pref.setMioModeJvm(v) }
                     )
@@ -2586,7 +2678,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1+：大页内存 + NUMA
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1LargePages,
                         onCheckedChange = { v -> l1LargePages = v; pref.setMioModeLargePages(v) }
                     )
@@ -2607,7 +2699,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1+：实验性 ZGC
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1Zgc,
                         onCheckedChange = { v -> l1Zgc = v; pref.setMioModeZgc(v) }
                     )
@@ -2628,7 +2720,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1+：LWJGL 渲染加速
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1Render,
                         onCheckedChange = { v -> l1Render = v; pref.setMioModeRenderOpt(v) }
                     )
@@ -2645,7 +2737,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1+：JIT 编译器激进
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1Jit,
                         onCheckedChange = { v -> l1Jit = v; pref.setMioModeJitAggressive(v) }
                     )
@@ -2662,7 +2754,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1+：网络栈优化
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1Network,
                         onCheckedChange = { v -> l1Network = v; pref.setMioModeNetworkOpt(v) }
                     )
@@ -2679,7 +2771,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L1+：元空间管控
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l1Metaspace,
                         onCheckedChange = { v -> l1Metaspace = v; pref.setMioModeMetaspace(v) }
                     )
@@ -2718,7 +2810,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L2：进程级调优
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l2Process,
                         onCheckedChange = { v -> l2Process = v; pref.setMioModeProcess(v) }
                     )
@@ -2761,7 +2853,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L2+：疯狂优先级（开启后启动游戏会弹管理员密码框）
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l2Crazy,
                         onCheckedChange = { v ->
                             if (v) confirmCrazy = true
@@ -2788,7 +2880,7 @@ private fun MioModeCard(vm: LauncherViewModel, pref: com.pmcl.core.preferences.P
 
                 // L3：系统电源策略（开启后启动游戏会弹管理员密码框）
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    SettingsIslandSwitch(
                         checked = l3System,
                         onCheckedChange = { v ->
                             if (v) confirmL3 = true
@@ -3313,7 +3405,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(12.dp))
             Row(Modifier.agentSettingAnchor(vm, "versionIsolation"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = versionIsolation, onCheckedChange = {
+                SettingsIslandSwitch(checked = versionIsolation, onCheckedChange = {
                     versionIsolation = it
                     vm.setVersionIsolation(it)
                 })
@@ -3382,7 +3474,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
             if (isLinux) {
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.agentSettingAnchor(vm, "linuxZink"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = linuxZink, onCheckedChange = {
+                    SettingsIslandSwitch(checked = linuxZink, onCheckedChange = {
                         linuxZink = it
                         pref.setLinuxZink(it)
                     })
@@ -3400,7 +3492,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
             if (isMac) {
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.agentSettingAnchor(vm, "macMic"), verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = macMic, onCheckedChange = {
+                    SettingsIslandSwitch(checked = macMic, onCheckedChange = {
                         macMic = it
                         pref.setMacMicrophoneRequest(it)
                     })
@@ -3417,7 +3509,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
                     Modifier.agentSettingAnchor(vm, "macGameMode"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Switch(checked = macGameMode, onCheckedChange = {
+                    SettingsIslandSwitch(checked = macGameMode, onCheckedChange = {
                         macGameMode = it
                         pref.setMacGameMode(it)
                     })
@@ -3433,7 +3525,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(12.dp))
             Row(Modifier.agentSettingAnchor(vm, "preferUtf8"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = preferUtf8, onCheckedChange = {
+                SettingsIslandSwitch(checked = preferUtf8, onCheckedChange = {
                     preferUtf8 = it
                     pref.setPreferUtf8(it)
                 })
@@ -3448,7 +3540,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(8.dp))
             Row(Modifier.agentSettingAnchor(vm, "preferIpv4"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = preferIpv4, onCheckedChange = {
+                SettingsIslandSwitch(checked = preferIpv4, onCheckedChange = {
                     preferIpv4 = it
                     pref.setPreferIPv4(it)
                 })
@@ -3517,7 +3609,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(8.dp))
             Row(Modifier.agentSettingAnchor(vm, "showOutput"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = showOutput, onCheckedChange = {
+                SettingsIslandSwitch(checked = showOutput, onCheckedChange = {
                     showOutput = it
                     pref.setShowGameOutput(it)
                 })
@@ -3559,7 +3651,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
                 val showLauncherLog by vm.launcherLogWindow.collectAsState()
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = showLauncherLog, onCheckedChange = { vm.setLauncherLogWindow(it) })
+                    SettingsIslandSwitch(checked = showLauncherLog, onCheckedChange = { vm.setLauncherLogWindow(it) })
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(I18n.t("settings.show_launcher_log_window"))
@@ -3572,7 +3664,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(8.dp))
             Row(Modifier.agentSettingAnchor(vm, "fastCheck"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = fastCheck, onCheckedChange = {
+                SettingsIslandSwitch(checked = fastCheck, onCheckedChange = {
                     fastCheck = it
                     pref.setFastResourceCheck(it)
                 })
@@ -3587,7 +3679,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(12.dp))
             Row(Modifier.agentSettingAnchor(vm, "fullscreen"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = fullscreen, onCheckedChange = { fullscreen = it; pref.setGameFullscreen(it) })
+                SettingsIslandSwitch(checked = fullscreen, onCheckedChange = { fullscreen = it; pref.setGameFullscreen(it) })
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text(I18n.t("settings.fullscreen_launch"))
@@ -3599,7 +3691,7 @@ private fun GameBehaviorCard(vm: LauncherViewModel, pref: com.pmcl.core.preferen
 
             Spacer(Modifier.height(8.dp))
             Row(Modifier.agentSettingAnchor(vm, "demo"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = demo, onCheckedChange = { demo = it; pref.setGameDemo(it) })
+                SettingsIslandSwitch(checked = demo, onCheckedChange = { demo = it; pref.setGameDemo(it) })
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text(I18n.t("settings.demo_mode"))
@@ -4010,7 +4102,7 @@ private fun NetworkConfigCard(vm: LauncherViewModel, pref: com.pmcl.core.prefere
 
             Spacer(Modifier.height(12.dp))
             Row(Modifier.agentSettingAnchor(vm, "useProxy"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = useProxy, onCheckedChange = {
+                SettingsIslandSwitch(checked = useProxy, onCheckedChange = {
                     useProxy = it; pref.setUseProxy(it); vm.applyNetworkPreferences()
                 })
                 Spacer(Modifier.width(8.dp))
@@ -4058,7 +4150,7 @@ private fun NetworkConfigCard(vm: LauncherViewModel, pref: com.pmcl.core.prefere
                          color = MaterialTheme.colorScheme.outline)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = useAuth, onCheckedChange = {
+                        SettingsIslandSwitch(checked = useAuth, onCheckedChange = {
                             useAuth = it; pref.setUseHttpAuth(it); vm.applyNetworkPreferences()
                         })
                         Spacer(Modifier.width(8.dp))
@@ -4161,7 +4253,7 @@ private fun NetworkConfigCard(vm: LauncherViewModel, pref: com.pmcl.core.prefere
 
             Spacer(Modifier.height(8.dp))
             Row(Modifier.agentSettingAnchor(vm, "resume"), verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = enableResume, onCheckedChange = {
+                SettingsIslandSwitch(checked = enableResume, onCheckedChange = {
                     enableResume = it; pref.setEnableResume(it); vm.applyNetworkPreferences()
                 })
                 Spacer(Modifier.width(8.dp))
@@ -5347,7 +5439,7 @@ private fun MetalRenderCard(vm: LauncherViewModel, pref: com.pmcl.core.preferenc
                 Text(I18n.t("metal.title"), style = MaterialTheme.typography.titleSmall,
                      fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                Switch(
+                SettingsIslandSwitch(
                     checked = enabled,
                     onCheckedChange = { vm.toggleMetalRender(selectedVersion) }
                 )
