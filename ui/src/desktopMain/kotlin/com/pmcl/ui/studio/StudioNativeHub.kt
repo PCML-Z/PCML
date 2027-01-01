@@ -1038,6 +1038,7 @@ private fun ShareRow(title: String, sub: String, fraction: Float, color: Color, 
 @Composable
 private fun SessionsSection(ctx: ModuleCtx) {
     val vm = ctx.vm
+    val p = LocalStudio.current
     var page by rememberSaveable { mutableIntStateOf(0) }
     val pageSize = 50
     val data by produceState<Pair<Int, List<PlayTimeTracker.Session>>?>(null, page) {
@@ -1059,8 +1060,8 @@ private fun SessionsSection(ctx: ModuleCtx) {
                         listOf(fmtDate(s.start), s.worldName.orEmpty(), s.server.orEmpty(), if (s.modIds.isNullOrEmpty()) "" else mt("mods_n", s.modIds.size)).filter { it.isNotBlank() }.joinToString(" · "),
                         ctx.color, i, icon = Icons.Filled.PlayArrow
                     ) {
-                        FlatText(PlayTimeTracker.formatDuration(s.duration), color = Color.White, weight = FontWeight.SemiBold,
-                            modifier = Modifier.background(Tiles.Navy).padding(horizontal = 10.dp, vertical = 6.dp))
+                        FlatText(PlayTimeTracker.formatDuration(s.duration), color = p.text, weight = FontWeight.SemiBold,
+                            modifier = Modifier.background(p.selected).padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
             }

@@ -152,10 +152,10 @@ internal fun OptionsEditor(vm: LauncherViewModel, target: StudioTarget) {
     Column(Modifier.fillMaxSize().background(p.editor)) {
         Row(Modifier.fillMaxWidth().height(36.dp).background(p.panel), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.layout.Box(
-                Modifier.width(36.dp).fillMaxHeight().background(Tiles.Sky),
+                Modifier.width(36.dp).fillMaxHeight().background(p.selected),
                 contentAlignment = Alignment.Center
             ) {
-                androidx.compose.material3.Icon(Icons.Filled.Tune, contentDescription = null, tint = Color.White, modifier = Modifier.padding(10.dp))
+                androidx.compose.material3.Icon(Icons.Filled.Tune, contentDescription = null, tint = p.accent, modifier = Modifier.padding(10.dp))
             }
             FlatText("options.txt · " + target.name, weight = androidx.compose.ui.text.font.FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp))
             if (dirty) FlatText("●", color = Tiles.Orange)

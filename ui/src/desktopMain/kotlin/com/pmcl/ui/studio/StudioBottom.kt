@@ -95,14 +95,14 @@ internal fun BottomTabs(active: BottomTool, onSelect: (BottomTool) -> Unit, onHi
             Row(
                 Modifier
                     .fillMaxHeight()
-                    .background(if (on) color else Color.Transparent)
+                    .background(if (on) p.selected else Color.Transparent)
                     .clickable { onSelect(tool) }
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(bottomIcon(tool), contentDescription = null, tint = if (on) Color.White else color, modifier = Modifier.size(14.dp))
+                Icon(bottomIcon(tool), contentDescription = null, tint = if (on) p.accent else color, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
-                FlatText(bottomLabel(tool), color = if (on) Color.White else p.text, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                FlatText(bottomLabel(tool), color = if (on) p.accent else p.text, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -311,12 +311,12 @@ internal fun ProblemsPanel(
                 FlatText(I18n.t("studio.problems_pick"), color = p.muted, modifier = Modifier.padding(12.dp))
                 return@Column
             }
-            FlatText(I18n.t("studio.causes"), color = Color.White, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Tiles.Graphite).padding(horizontal = 12.dp, vertical = 7.dp))
+            FlatText(I18n.t("studio.causes"), color = p.text, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 7.dp))
             report.causes.ifEmpty { listOf(I18n.t("studio.cause_unknown")) }.forEach {
                 FlatText(it, lines = 4, modifier = Modifier.fillMaxWidth().background(Tiles.Red.copy(alpha = 0.08f)).padding(horizontal = 12.dp, vertical = 6.dp))
             }
             if (report.suggestions.isNotEmpty()) {
-                FlatText(I18n.t("studio.suggestions"), color = Color.White, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Tiles.Blue).padding(horizontal = 12.dp, vertical = 7.dp))
+                FlatText(I18n.t("studio.suggestions"), color = p.text, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 7.dp))
                 report.suggestions.forEach {
                     FlatText(it, lines = 4, modifier = Modifier.fillMaxWidth().background(Tiles.Blue.copy(alpha = 0.08f)).padding(horizontal = 12.dp, vertical = 6.dp))
                 }

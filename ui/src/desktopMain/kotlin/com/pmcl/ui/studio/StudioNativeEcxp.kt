@@ -195,9 +195,9 @@ internal fun EcxpModule(ctx: ModuleCtx) {
                         if (app.running) {
                             FlatText(
                                 I18n.t("ecxp.running"),
-                                color = Color.White,
+                                color = p.text,
                                 size = 11,
-                                modifier = Modifier.background(Tiles.Navy).padding(horizontal = 8.dp, vertical = 6.dp)
+                                modifier = Modifier.background(p.selected).padding(horizontal = 8.dp, vertical = 6.dp)
                             )
                             RowButton(Icons.Filled.Stop, { work { manager.stop(m.id); I18n.t("ecxp.stopped", m.name) } }, label = I18n.t("ecxp.stop"))
                         }

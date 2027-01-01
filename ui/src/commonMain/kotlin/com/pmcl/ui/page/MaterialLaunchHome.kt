@@ -79,7 +79,8 @@ fun MaterialLaunchHome(
     music: @Composable () -> Unit = {},
     onLaunch: () -> Unit,
     onOpenLibrary: () -> Unit,
-    onOpenStudio: (() -> Unit)? = null
+    onOpenStudio: (() -> Unit)? = null,
+    studioEnabled: Boolean = true
 ) {
     val dark = LocalThemeState.current.useDark
     val ink = if (dark) Color.White else Color(0xFF1C1C1E)
@@ -97,7 +98,8 @@ fun MaterialLaunchHome(
             busy = busy,
             onLaunch = onLaunch,
             onOpenLibrary = onOpenLibrary,
-            onOpenStudio = onOpenStudio
+            onOpenStudio = onOpenStudio,
+            studioEnabled = studioEnabled
         )
         AnimatedVisibility(
             visible = showMusic,
@@ -121,6 +123,7 @@ private fun VersionWithActions(
     onLaunch: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenStudio: (() -> Unit)?,
+    studioEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val textStyle = LocalTextStyle.current.merge(
@@ -139,7 +142,7 @@ private fun VersionWithActions(
     SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
         val gap = 12.dp.roundToPx()
         val actions = subcompose("actions") {
-            LaunchActions(ink, buttonLabel, buttonEnabled, busy, onLaunch, onOpenLibrary, onOpenStudio)
+            LaunchActions(ink, buttonLabel, buttonEnabled, busy, onLaunch, onOpenLibrary, onOpenStudio, studioEnabled)
         }.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
         val x = (textWidthPx + gap).coerceAtMost(constraints.maxWidth - actions.width).coerceAtLeast(0)
         val fadeEnd = minOf(textWidthPx, constraints.maxWidth).toFloat()
@@ -204,11 +207,12 @@ private fun LaunchActions(
     busy: Boolean,
     onLaunch: () -> Unit,
     onOpenLibrary: () -> Unit,
-    onOpenStudio: (() -> Unit)?
+    onOpenStudio: (() -> Unit)?,
+    studioEnabled: Boolean
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (onOpenStudio != null) {
-            StudioHoverButton(onOpenStudio)
+            StudioHoverButton(onOpenStudio, studioEnabled)
             Spacer(Modifier.width(4.dp))
         }
         TextButton(
@@ -259,15 +263,24 @@ private fun LaunchActions(
 
 /** 平时是一颗 44dp 的圆形图标，悬停时向右展开出文字。 */
 @Composable
-private fun StudioHoverButton(onClick: () -> Unit) {
+private fun StudioHoverButton(onClick: () -> Unit, enabled: Boolean) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val pressed by source.collectIsPressedAsState()
-    val label = I18n.t("launch.try_studio")
+    val label = I18n.t(if (enabled) "launch.try_studio" else "launch.studio_unavailable")
     val base = Color(0xFF2B579A)
-    val fill by animateColorAsState(if (hovered) base else base.copy(alpha = 0.86f), tween(220), label = "studioFill")
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(160), label = "studioScale")
-    val turn by animateFloatAsState(if (hovered) -90f else 0f, tween(320, easing = FastOutSlowInEasing), label = "studioTurn")
+    val dark = LocalThemeState.current.useDark
+    val fill by animateColorAsState(
+        when {
+            !enabled -> if (dark) Color(0xFF383838) else Color(0xFFE8E8E8)
+            hovered -> base
+            else -> base.copy(alpha = 0.86f)
+        },
+        tween(220),
+        label = "studioFill"
+    )
+    val scale by animateFloatAsState(if (enabled && pressed) 0.94f else 1f, tween(160), label = "studioScale")
+    val turn by animateFloatAsState(if (enabled && hovered) -90f else 0f, tween(320, easing = FastOutSlowInEasing), label = "studioTurn")
     Row(
         Modifier
             .height(44.dp)
@@ -275,19 +288,19 @@ private fun StudioHoverButton(onClick: () -> Unit) {
             .clip(RoundedCornerShape(22.dp))
             .background(fill)
             .hoverable(source)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+            .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             Icons.Filled.Dashboard,
             contentDescription = if (hovered) null else label,
-            tint = Color.White,
+            tint = if (enabled) Color.White else if (dark) Color(0xFFB3B3B3) else Color(0xFF616161),
             modifier = Modifier.size(20.dp).rotate(turn)
         )
         AnimatedVisibility(
-            visible = hovered,
+            visible = hovered || !enabled,
             enter = expandHorizontally(tween(280, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
                 fadeIn(tween(200, delayMillis = 80)),
             exit = shrinkHorizontally(tween(220, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start) +
@@ -295,7 +308,7 @@ private fun StudioHoverButton(onClick: () -> Unit) {
         ) {
             Text(
                 label,
-                color = Color.White,
+                color = if (enabled) Color.White else if (dark) Color(0xFFB3B3B3) else Color(0xFF616161),
                 fontSize = 15.sp,
                 maxLines = 1,
                 softWrap = false,

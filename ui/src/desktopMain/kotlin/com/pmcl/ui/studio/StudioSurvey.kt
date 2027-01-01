@@ -909,8 +909,8 @@ private fun SurveyThanks(a: SurveyAnswer) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.entrance(0)) {
-                Box(Modifier.size(52.dp).background(Tiles.Blue), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Box(Modifier.size(52.dp).background(p.selected), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(28.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {

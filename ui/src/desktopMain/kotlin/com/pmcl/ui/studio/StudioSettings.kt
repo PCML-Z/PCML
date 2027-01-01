@@ -14,6 +14,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,6 +39,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -67,13 +70,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -556,7 +563,6 @@ internal fun SettingsEditor(
     val readKey = Triple(tick, themeKey, glass to hud)
     // 控件按它重读：Studio 内改动和主启动器那边的改动都会让它变
     val version = readKey.hashCode()
-    val headerColor by animateColorAsState(current.color, tween(220), label = "settingsHeader")
 
     Row(Modifier.fillMaxSize().background(p.editor)) {
         Column(Modifier.width(232.dp).fillMaxHeight().background(p.panel)) {
@@ -590,18 +596,18 @@ internal fun SettingsEditor(
             val q = query.trim()
             if (q.isEmpty()) {
                 Row(
-                    Modifier.fillMaxWidth().height(84.dp).background(headerColor).padding(horizontal = 24.dp),
+                    Modifier.fillMaxWidth().height(84.dp).background(p.panelAlt).padding(horizontal = 24.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(current.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(current.icon, contentDescription = null, tint = current.color, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         AnimatedContent(
                             current.label,
                             transitionSpec = { (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith fadeOut(tween(120)) },
                             label = "settingsTitle"
-                        ) { FlatText(it, color = Color.White, size = 22, weight = FontWeight.Light) }
-                        FlatText(I18n.t("studio.settings_saved_hint"), color = Color.White.copy(alpha = 0.75f), size = 11)
+                        ) { FlatText(it, color = p.text, size = 22, weight = FontWeight.Light) }
+                        FlatText(I18n.t("studio.settings_saved_hint"), color = p.muted, size = 11)
                     }
                 }
                 val shown = current.items.filter { it.visible() }
@@ -615,8 +621,8 @@ internal fun SettingsEditor(
                 }
             } else {
                 val hits = categories.map { c -> c to c.items.filter { it.visible() && it.matches(q) } }.filter { it.second.isNotEmpty() }
-                Row(Modifier.fillMaxWidth().height(40.dp).background(p.accent).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlatText(I18n.t("studio.settings_results", hits.sumOf { it.second.size }.toString(), q), color = Color.White, weight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().height(40.dp).background(p.panel).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlatText(I18n.t("studio.settings_results", hits.sumOf { it.second.size }.toString(), q), color = p.text, weight = FontWeight.SemiBold)
                 }
                 if (hits.isEmpty()) {
                     CenterNote(I18n.t("studio.settings_no_results"))
@@ -651,30 +657,34 @@ private fun NavRow(label: String, icon: ImageVector, color: Color, selected: Boo
     val hovered by source.collectIsHoveredAsState()
     val bg by animateColorAsState(
         when {
-            selected -> color
+            selected -> p.selected
             hovered -> p.hover
             else -> Color.Transparent
         },
         tween(160),
         label = "settingsNav"
     )
-    val square by animateDpAsState(if (selected || hovered) 40.dp else 36.dp, spring(0.6f, 600f), label = "navSquare")
     Row(
         Modifier
             .fillMaxWidth()
             .height(40.dp)
             .entrance(index)
+            .clip(StudioControlShape)
             .background(bg)
             .hoverable(source)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(square).fillMaxHeight().background(if (selected) color.lift(0.14f) else color), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Box(
+            Modifier.padding(start = 6.dp).size(28.dp).clip(StudioControlShape)
+                .background(color.copy(alpha = if (p.dark) 0.22f else 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
         }
         Spacer(Modifier.width(10.dp))
-        FlatText(label, color = if (selected) Color.White else p.text, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
-        if (count.isNotEmpty()) FlatText(count, color = if (selected) Color.White.copy(alpha = 0.8f) else p.muted, size = 11, modifier = Modifier.padding(end = 12.dp))
+        FlatText(label, color = if (selected) p.accent else p.text, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        if (count.isNotEmpty()) FlatText(count, color = p.muted, size = 11, modifier = Modifier.padding(end = 12.dp))
     }
 }
 
@@ -737,7 +747,7 @@ private fun Control(item: SettingItem, tick: Int, bump: () -> Unit, onConfirm: (
         is SettingItem.Choice -> {
             val value = remember(tick) { item.get() }
             val enabled = remember(tick) { item.enabled() }
-            Row(Modifier.horizontalScroll(rememberScrollState()).alpha(if (enabled) 1f else 0.45f)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).alpha(if (enabled) 1f else 0.45f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 item.options.forEach { (id, label) ->
                     Block(label, onClick = { item.set(id); bump() }, fill = if (id.equals(value, true)) p.accent else p.field, enabled = enabled, height = 30.dp)
                 }
@@ -745,7 +755,7 @@ private fun Control(item: SettingItem, tick: Int, bump: () -> Unit, onConfirm: (
         }
         is SettingItem.Multi -> {
             val value = remember(tick) { item.get() }
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 item.options.forEach { (id, label) ->
                     val on = id in value
                     Block(
@@ -781,13 +791,16 @@ private fun Control(item: SettingItem, tick: Int, bump: () -> Unit, onConfirm: (
             // 拖动时只预览数值；界面缩放这类会重排窗口的设置松手才写入，否则滑块跟着窗口一起抖
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FlatSlider(shown, item.range, item.steps, onChange = { v -> shown = v }, onCommit = { v -> shown = v; item.set(v); bump() })
-                FlatText(item.format(shown), color = Color.White, weight = FontWeight.SemiBold, modifier = Modifier.width(56.dp).background(p.accent).padding(horizontal = 8.dp, vertical = 6.dp))
+                FlatText(item.format(shown), color = p.accent, weight = FontWeight.SemiBold, modifier = Modifier.width(56.dp).background(p.selected).padding(horizontal = 8.dp, vertical = 6.dp))
             }
         }
         is SettingItem.Swatches -> {
             val value = remember(tick) { item.get() }
             val enabled = remember(tick) { item.enabled() }
-            Row(Modifier.horizontalScroll(rememberScrollState()).alpha(if (enabled) 1f else 0.45f)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).alpha(if (enabled) 1f else 0.45f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 item.options.forEachIndexed { i, (id, label, color) ->
                     Swatch(label, color, id == value, enabled, i) { item.set(id); bump() }
                 }
@@ -811,11 +824,13 @@ internal fun FlatSwitch(checked: Boolean, enabled: Boolean, onChange: (Boolean) 
             .width(46.dp)
             .height(24.dp)
             .alpha(if (enabled) 1f else 0.4f)
+            .clip(CircleShape)
             .background(track)
-            .clickable(enabled = enabled) { onChange(!checked) }
+            .border(1.dp, if (checked) p.accent else p.outline, CircleShape)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(3.dp)
     ) {
-        Box(Modifier.offset(x = knob).size(18.dp).background(if (checked) Color.White else p.muted))
+        Box(Modifier.offset(x = knob).size(18.dp).clip(CircleShape).background(if (checked) Color.White else p.text))
     }
 }
 
@@ -853,14 +868,15 @@ internal fun FlatSlider(value: Float, range: ClosedFloatingPointRange<Float>, st
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(6.dp).background(p.field))
-        Box(Modifier.fillMaxWidth(shown).height(6.dp).background(p.accent))
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(p.field))
+        Box(Modifier.fillMaxWidth(shown).height(4.dp).clip(CircleShape).background(p.accent))
         Box(
             Modifier
-                .offset { IntOffset(((width - 10.dp.roundToPx()) * shown).roundToInt(), 0) }
-                .width(10.dp)
-                .height(22.dp)
-                .background(p.accentDeep)
+                .offset { IntOffset(((width - 16.dp.roundToPx()) * shown).roundToInt(), 0) }
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(p.panel)
+                .border(2.dp, p.accent, CircleShape)
         )
     }
 }
@@ -876,17 +892,22 @@ private fun Swatch(label: String, color: Color?, selected: Boolean, enabled: Boo
         Modifier
             .width(76.dp)
             .entrance(index)
+            .clip(StudioCardShape)
             .hoverable(source)
             .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick)
     ) {
-        Box(Modifier.fillMaxWidth().height(height).background(fill), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxWidth().height(height).clip(StudioControlShape).background(fill)
+                .border(if (selected) 2.dp else 1.dp, if (selected) p.accent else p.outline, StudioControlShape),
+            contentAlignment = Alignment.Center
+        ) {
             if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = inkOn(fill), modifier = Modifier.size(18.dp))
         }
         FlatText(
             label,
-            color = if (selected) Color.White else p.muted,
+            color = if (selected) p.accent else p.muted,
             size = 10,
-            modifier = Modifier.fillMaxWidth().background(if (selected) p.accent else Color.Transparent).padding(horizontal = 6.dp, vertical = 3.dp)
+            modifier = Modifier.fillMaxWidth().background(if (selected) p.selected else Color.Transparent).padding(horizontal = 6.dp, vertical = 3.dp)
         )
     }
 }
@@ -895,11 +916,17 @@ private fun Swatch(label: String, color: Color?, selected: Boolean, enabled: Boo
 private fun NumberField(value: Int, range: IntRange, suffix: String, onCommit: (Int) -> Unit) {
     val p = LocalStudio.current
     var text by remember(value) { mutableStateOf(value.toString()) }
+    var focused by remember { mutableStateOf(false) }
     val parsed = text.toIntOrNull()
     val valid = parsed != null && parsed in range
+    val shape = StudioControlShape
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.width(120.dp).height(30.dp).background(if (valid || text.isEmpty()) p.field else Tiles.Red.copy(alpha = 0.18f)).padding(horizontal = 8.dp),
+            Modifier.width(120.dp).height(32.dp).clip(shape)
+                .background(if (valid || text.isEmpty()) p.field else Tiles.Red.copy(alpha = 0.12f).compositeOver(p.field))
+                .border(1.dp, when { focused -> p.accent; valid || text.isEmpty() -> p.outline; else -> p.error }, shape)
+                .onFocusChanged { focused = it.hasFocus }
+                .padding(horizontal = 8.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             BasicTextField(
@@ -916,7 +943,7 @@ private fun NumberField(value: Int, range: IntRange, suffix: String, onCommit: (
             )
         }
         if (suffix.isNotEmpty()) {
-            FlatText(suffix, color = Color.White, size = 11, modifier = Modifier.height(30.dp).background(Tiles.Slate).padding(horizontal = 8.dp, vertical = 8.dp))
+            FlatText(suffix, color = p.muted, size = 11, modifier = Modifier.height(30.dp).background(p.panelAlt).padding(horizontal = 8.dp, vertical = 8.dp))
         }
     }
 }
@@ -926,7 +953,14 @@ private fun TextBox(value: String, placeholder: String, secret: Boolean, modifie
     val p = LocalStudio.current
     var text by remember(value) { mutableStateOf(value) }
     var reveal by remember { mutableStateOf(false) }
-    Row(modifier.height(30.dp).background(p.field), verticalAlignment = Alignment.CenterVertically) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = StudioControlShape
+    Row(
+        modifier.height(32.dp).clip(shape).background(p.field)
+            .border(1.dp, if (focused) p.accent else p.outline, shape)
+            .onFocusChanged { focused = it.hasFocus },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
             if (text.isEmpty()) FlatText(placeholder, color = p.muted)
             BasicTextField(
@@ -955,9 +989,12 @@ private fun PickerControl(item: SettingItem.Picker, current: String, onPick: (St
     }
     val label = options.firstOrNull { it.first == current }?.second ?: current.ifEmpty { I18n.t("settings.font_default") }
     Column(Modifier.width(460.dp)) {
-        Block(label, onClick = { open = !open }, fill = if (open) p.accent else p.field, modifier = Modifier.fillMaxWidth(), height = 30.dp)
+        Block(label, onClick = { open = !open }, fill = if (open) p.accent else p.field, modifier = Modifier.fillMaxWidth(), height = 32.dp)
         AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Column(Modifier.fillMaxWidth().background(p.panelAlt)) {
+            Column(
+                Modifier.fillMaxWidth().clip(StudioCardShape).background(p.panelAlt)
+                    .border(1.dp, p.outline, StudioCardShape)
+            ) {
                 FlatField(filter, { filter = it }, I18n.t("studio.filter"), Modifier.fillMaxWidth(), icon = Icons.Filled.Search)
                 val shown = options.filter { filter.isBlank() || it.second.contains(filter.trim(), true) }
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
@@ -965,10 +1002,11 @@ private fun PickerControl(item: SettingItem.Picker, current: String, onPick: (St
                         val on = id == current
                         FlatText(
                             name,
-                            color = if (on) Color.White else p.text,
+                            color = if (on) p.accent else p.text,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (on) p.accent else Color.Transparent)
+                                .clip(StudioControlShape)
+                                .background(if (on) p.selected else Color.Transparent)
                                 .clickable { onPick(id); open = false }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
@@ -1006,7 +1044,7 @@ private fun JavaRuntimePicker(vm: LauncherViewModel, tick: Int, bump: () -> Unit
     val scanning by vm.javaScanning.collectAsState()
     val selected = remember(tick, mode) { vm.preferences.getJavaPath() }
     Column(Modifier.fillMaxWidth()) {
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Block(I18n.t("studio.settings_java_auto"), onClick = { vm.setJavaSelectionMode("AUTO"); bump() }, fill = if (mode != "SELECTED") p.accent else p.field, height = 30.dp)
             Block(
                 if (scanning) I18n.t("studio.loading") else I18n.t("studio.settings_java_scan"),
@@ -1026,22 +1064,23 @@ private fun JavaRuntimePicker(vm: LauncherViewModel, tick: Int, bump: () -> Unit
                     .fillMaxWidth()
                     .height(36.dp)
                     .entrance(i)
-                    .background(if (on) p.accent else if (hovered) p.hover else if (i % 2 == 0) p.panel else p.panelAlt)
+                    .clip(StudioControlShape)
+                    .background(if (on) p.selected else if (hovered) p.hover else if (i % 2 == 0) p.panel else p.panelAlt)
                     .hoverable(source)
                     .clickable(interactionSource = source, indication = null) { vm.selectJavaInstallation(java.path); bump() },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FlatText(
                     java.majorVersion.toString(),
-                    color = Color.White,
+                    color = if (on) p.accent else p.muted,
                     weight = FontWeight.SemiBold,
-                    modifier = Modifier.width(44.dp).fillMaxHeight().background(if (on) p.accentDeep else Tiles.Slate).padding(horizontal = 10.dp, vertical = 10.dp)
+                    modifier = Modifier.width(44.dp).fillMaxHeight().background(if (on) p.selected else p.panelAlt).padding(horizontal = 10.dp, vertical = 10.dp)
                 )
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    FlatText(java.path, color = if (on) Color.White else p.text, size = 11)
+                    FlatText(java.path, color = p.text, size = 11)
                     FlatText(
                         listOf(java.architecture, java.source).filter { !it.isNullOrBlank() }.joinToString(" · "),
-                        color = if (on) Color.White.copy(alpha = 0.75f) else p.muted,
+                        color = p.muted,
                         size = 10
                     )
                 }

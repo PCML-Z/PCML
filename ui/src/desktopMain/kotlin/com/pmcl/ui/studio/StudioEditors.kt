@@ -313,7 +313,7 @@ internal fun LineViewer(
             Block("", onClick = { jump(1) }, icon = Icons.Filled.KeyboardArrowDown, enabled = matches.isNotEmpty(), height = 32.dp)
             Spacer(Modifier.weight(1f))
             if (banner != null) {
-                FlatText(banner, color = Color.White, size = 11, modifier = Modifier.background(Tiles.Graphite).padding(horizontal = 10.dp, vertical = 9.dp))
+                FlatText(banner, color = p.text, size = 11, modifier = Modifier.background(p.panelAlt).padding(horizontal = 10.dp, vertical = 9.dp))
             }
         }
         val hScroll = rememberScrollState()
@@ -554,7 +554,7 @@ private fun TextEditor(tab: StudioTab.FileTab, buffer: FileBuffer, syntax: Synta
                 size = 11,
                 modifier = Modifier.padding(horizontal = 12.dp)
             )
-            FlatText(syntax.name, color = Color.White, size = 10, modifier = Modifier.fillMaxHeight().background(Tiles.Slate).padding(horizontal = 8.dp, vertical = 4.dp))
+            FlatText(syntax.name, color = p.muted, size = 10, modifier = Modifier.fillMaxHeight().background(p.panelAlt).padding(horizontal = 8.dp, vertical = 4.dp))
             FlatText("UTF-8", color = p.muted, size = 11, modifier = Modifier.padding(horizontal = 12.dp))
             Spacer(Modifier.weight(1f))
             FlatText(formatSize(buffer.text.length.toLong()), color = p.muted, size = 11, modifier = Modifier.padding(horizontal = 12.dp))

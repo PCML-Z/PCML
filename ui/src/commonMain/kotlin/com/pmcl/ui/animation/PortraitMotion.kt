@@ -60,7 +60,7 @@ val LocalPortrait = staticCompositionLocalOf { false }
  * 不使用横屏侧栏的快照虚化。
  *
  * motion：1 从右进入，-1 从左进入，0 只交叉淡入淡出。
- * 尺寸变换不使用直角裁切，否则滑动的那一层会把圆角窗口切成正方形。
+ * 页面只在中部视口内推进；视口与窗口边缘有留白，不影响窗口圆角。
  */
 @Composable
 fun <T> PortraitStage(
@@ -92,7 +92,7 @@ fun <T> PortraitStage(
                     (slideOutHorizontally(exitOffset) { it / 8 } + fadeOut(fadeOutSpec))
                 else -> fadeIn(fadeInSpec) togetherWith fadeOut(fadeOutSpec)
             }
-            shift.using(SizeTransform(clip = false) { _, _ -> snap() })
+            shift.using(SizeTransform(clip = true) { _, _ -> snap() })
         },
         label = "portraitStage"
     ) { state ->

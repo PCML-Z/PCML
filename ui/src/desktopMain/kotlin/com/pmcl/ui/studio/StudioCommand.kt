@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -110,19 +113,21 @@ internal fun CommandPalette(items: List<PaletteItem>, onDismiss: () -> Unit) {
                     scaleX = s
                     scaleY = s
                 }
+                .clip(StudioCardShape)
                 .background(p.panel)
+                .border(1.dp, p.outline, StudioCardShape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
-            Row(Modifier.fillMaxWidth().height(44.dp).background(p.accent), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).background(p.accentDeep), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Row(Modifier.fillMaxWidth().height(44.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(p.selected), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                 }
                 FlatField(
                     query,
                     { query = it },
                     I18n.t("studio.palette_hint"),
                     Modifier.weight(1f),
-                    color = p.accent,
+                    color = p.panelAlt,
                     focus = focus,
                     onKey = { e ->
                         if (e.type != KeyEventType.KeyDown) false
@@ -135,7 +140,7 @@ internal fun CommandPalette(items: List<PaletteItem>, onDismiss: () -> Unit) {
                         }
                     }
                 )
-                FlatText("Esc", color = Color.White.copy(alpha = 0.7f), size = 11, modifier = Modifier.padding(horizontal = 12.dp))
+                FlatText("Esc", color = p.muted, size = 11, modifier = Modifier.padding(horizontal = 12.dp))
             }
             if (shown.isEmpty()) {
                 FlatText(I18n.t("studio.palette_none"), color = p.muted, modifier = Modifier.padding(16.dp))
@@ -143,33 +148,34 @@ internal fun CommandPalette(items: List<PaletteItem>, onDismiss: () -> Unit) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), state = list) {
                 itemsIndexed(shown) { i, item ->
                     val on = i == index
-                    val rowBg by animateColorAsState(if (on) item.color else if (i % 2 == 0) p.panel else p.panelAlt, tween(120), label = "paletteRow")
+                    val rowBg by animateColorAsState(if (on) p.selected else if (i % 2 == 0) p.panel else p.panelAlt, tween(120), label = "paletteRow")
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .height(38.dp)
                             .entrance(i.coerceAtMost(12))
+                            .clip(StudioControlShape)
                             .background(rowBg)
                             .clickable { pick(item) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(38.dp).background(if (on) item.color.lift(0.14f) else item.color), contentAlignment = Alignment.Center) {
-                            Icon(item.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Box(Modifier.size(38.dp).background(item.color.copy(alpha = if (p.dark) 0.2f else 0.10f)), contentAlignment = Alignment.Center) {
+                            Icon(item.icon, contentDescription = null, tint = if (on) p.accent else item.color, modifier = Modifier.size(16.dp))
                         }
                         FlatText(
                             item.label,
-                            color = if (on) Color.White else p.text,
+                            color = if (on) p.accent else p.text,
                             weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 12.dp).weight(1f)
                         )
                         if (item.hint.isNotEmpty()) {
-                            FlatText(item.hint, color = if (on) Color.White.copy(alpha = 0.8f) else p.muted, size = 11, modifier = Modifier.padding(end = 10.dp))
+                            FlatText(item.hint, color = p.muted, size = 11, modifier = Modifier.padding(end = 10.dp))
                         }
                         FlatText(
                             item.group,
-                            color = if (on) Color.White else p.muted,
+                            color = if (on) p.accent else p.muted,
                             size = 10,
-                            modifier = Modifier.fillMaxHeight().background(if (on) item.color.lift(0.14f) else p.strip).padding(horizontal = 10.dp, vertical = 12.dp)
+                            modifier = Modifier.fillMaxHeight().background(p.panelAlt).padding(horizontal = 10.dp, vertical = 12.dp)
                         )
                     }
                 }

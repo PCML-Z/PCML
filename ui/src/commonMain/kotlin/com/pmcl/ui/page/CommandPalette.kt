@@ -212,9 +212,6 @@ fun buildSearchIndex(vm: LauncherViewModel): List<SearchItem> {
             add(SearchItem(I18n.t("nav.queue"), I18n.t("search.hub.queue"), PmclIcons.Download, GROUP_NAV, listOf("queue", I18n.t("cmd.kw.queue"), I18n.t("cmd.kw.download"))) {
                 vm.requestSecondaryNav("download", "queue")
             })
-            add(SearchItem(I18n.t("nav.wiki"), I18n.t("search.hub.wiki"), PmclIcons.Article, GROUP_NAV, listOf("wiki", I18n.t("cmd.kw.wiki"))) {
-                vm.requestSecondaryNav("download", "wiki")
-            })
             add(SearchItem(I18n.t("settings.section.java"), I18n.t("search.nav.settings"), PmclIcons.Terminal, GROUP_NAV, listOf("java", "jvm", "agent", "ime", "输入法", I18n.t("cmd.kw.settings"))) {
                 vm.requestSecondaryNav("settings", "java")
             })

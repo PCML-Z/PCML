@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,6 +44,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,9 +56,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -111,20 +117,23 @@ internal fun ModuleHero(
     icon: ImageVector,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val bg by animateColorAsState(color, tween(220), label = "heroBg")
+    val p = LocalStudio.current
+    val shape = StudioCardShape
+    val bg by animateColorAsState(p.panelAlt, tween(220), label = "heroBg")
     Row(
-        Modifier.fillMaxWidth().height(76.dp).background(bg).padding(start = 22.dp, end = 12.dp),
+        Modifier.fillMaxWidth().height(76.dp).clip(shape).background(bg)
+            .border(1.dp, p.outline, shape).padding(start = 22.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             AnimatedContent(
                 title,
                 transitionSpec = { (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith fadeOut(tween(120)) },
                 label = "heroTitle"
-            ) { FlatText(it, color = Color.White, size = 20, weight = FontWeight.Light) }
-            if (subtitle.isNotEmpty()) FlatText(subtitle, color = Color.White.copy(alpha = 0.75f), size = 11)
+            ) { FlatText(it, color = p.text, size = 20, weight = FontWeight.Medium) }
+            if (subtitle.isNotEmpty()) FlatText(subtitle, color = p.muted, size = 11)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
@@ -132,7 +141,29 @@ internal fun ModuleHero(
 
 @Composable
 internal fun HeroButton(label: String, icon: ImageVector, color: Color, onClick: () -> Unit, enabled: Boolean = true) {
-    Block(label, onClick, icon = icon, fill = color.lift(0.16f), enabled = enabled, height = 34.dp)
+    Block(label, onClick, icon = icon, fill = color, enabled = enabled, height = 34.dp, emphasis = true)
+}
+
+@Composable
+internal fun StatusBanner(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    lines: Int = 3,
+) {
+    val p = LocalStudio.current
+    val shape = StudioControlShape
+    Row(
+        modifier.fillMaxWidth()
+            .clip(shape)
+            .background(color.copy(alpha = if (p.dark) 0.2f else 0.08f).compositeOver(p.panel))
+            .border(1.dp, color.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(3.dp).height(20.dp).background(color))
+        FlatText(text, color = p.text, lines = lines, modifier = Modifier.padding(start = 8.dp).weight(1f))
+    }
 }
 
 /** 一排等宽磁贴。 */
@@ -146,7 +177,7 @@ internal fun TileRow(height: Dp = 84.dp, content: @Composable RowScope.() -> Uni
 internal fun Toolbar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val p = LocalStudio.current
     Row(
-        modifier.fillMaxWidth().height(36.dp).background(p.panelAlt).horizontalScroll(rememberScrollState()),
+        modifier.fillMaxWidth().height(38.dp).background(p.panelAlt).horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
@@ -156,8 +187,8 @@ internal fun Toolbar(modifier: Modifier = Modifier, content: @Composable RowScop
 @Composable
 internal fun LabelBar(text: String, color: Color? = null, trailing: @Composable RowScope.() -> Unit = {}) {
     val p = LocalStudio.current
-    Row(Modifier.fillMaxWidth().height(30.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(4.dp).fillMaxHeight().background(color ?: p.accent))
+    Row(Modifier.fillMaxWidth().height(32.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(color ?: p.outline))
         FlatText(text, color = p.text, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp).weight(1f))
         trailing()
     }
@@ -196,25 +227,29 @@ internal fun ItemRow(
         tween(140),
         label = "itemRow"
     )
-    val square by animateDpAsState(if (hovered || selected) height + 6.dp else height, tween(160), label = "itemSquare")
+    val iconSize by animateDpAsState(if (hovered || selected) 30.dp else 26.dp, tween(160), label = "itemIcon")
     Row(
         modifier
             .fillMaxWidth()
             .height(height)
             .entrance(index)
+            .clip(StudioControlShape)
             .background(bg)
             .hoverable(source)
             .then(if (onClick != null) Modifier.clickable(interactionSource = source, indication = null, onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(if (selected) p.accent else Color.Transparent))
         Box(
-            Modifier.width(square).fillMaxHeight().background(if (dim) color.copy(alpha = 0.35f) else color).clipToBounds(),
+            Modifier.width(38.dp).fillMaxHeight().padding(vertical = 4.dp)
+                .clip(StudioControlShape)
+                .background(color.copy(alpha = if (p.dark) 0.2f else 0.1f)),
             contentAlignment = Alignment.Center
         ) {
             when {
-                image != null -> Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(if (dim) 0.5f else 1f))
-                badge != null -> FlatText(badge, color = inkOn(color), size = 12, weight = FontWeight.SemiBold)
-                icon != null -> Icon(icon, contentDescription = null, tint = inkOn(color), modifier = Modifier.size(18.dp))
+                image != null -> Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(iconSize).clip(StudioControlShape).alpha(if (dim) 0.5f else 1f))
+                badge != null -> FlatText(badge, color = color, size = 12, weight = FontWeight.SemiBold)
+                icon != null -> Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -238,8 +273,12 @@ internal fun EmptyState(text: String, icon: ImageVector? = null, action: String?
     val p = LocalStudio.current
     Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         if (icon != null) {
-            Box(Modifier.size(56.dp).entrance(0).background(color ?: p.accent), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+            Box(
+                Modifier.size(56.dp).entrance(0).clip(StudioCardShape)
+                    .background((color ?: p.accent).copy(alpha = if (p.dark) 0.2f else 0.1f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = color ?: p.accent, modifier = Modifier.size(26.dp))
             }
             Spacer(Modifier.height(14.dp))
         }
@@ -263,7 +302,15 @@ internal fun InputBox(
     onSubmit: (() -> Unit)? = null,
 ) {
     val p = LocalStudio.current
-    Box(modifier.height(30.dp).background(p.field).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = StudioControlShape
+    Box(
+        modifier.height(32.dp).clip(shape).background(p.field)
+            .border(1.dp, if (focused) p.accent else p.outline, shape)
+            .onFocusChanged { focused = it.hasFocus }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
         if (value.isEmpty()) FlatText(placeholder, color = p.muted)
         BasicTextField(
             value = value,
@@ -284,7 +331,7 @@ internal fun InputBox(
 internal fun FormRow(label: String, index: Int, content: @Composable RowScope.() -> Unit) {
     val p = LocalStudio.current
     Row(
-        Modifier.fillMaxWidth().entrance(index).background(if (index % 2 == 0) p.editor else p.panel).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().entrance(index).background(p.panel).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         FlatText(label, color = p.text, weight = FontWeight.Medium, modifier = Modifier.width(160.dp))
@@ -296,7 +343,10 @@ internal fun FormRow(label: String, index: Int, content: @Composable RowScope.()
 @Composable
 internal fun Chips(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit, color: Color? = null, enabled: Boolean = true, scrollable: Boolean = true) {
     val p = LocalStudio.current
-    Row(Modifier.then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier).alpha(if (enabled) 1f else 0.45f)) {
+    Row(
+        Modifier.then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier).alpha(if (enabled) 1f else 0.55f),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         options.forEach { (id, label) ->
             Block(label, { onPick(id) }, fill = if (id == selected) (color ?: p.accent) else p.field, enabled = enabled, height = 30.dp)
         }
@@ -308,7 +358,7 @@ internal fun Chips(options: List<Pair<String, String>>, selected: String, onPick
 internal fun ProgressLine(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 4.dp) {
     val p = LocalStudio.current
     val shown by animateFloatAsState((fraction ?: 0.3f).coerceIn(0f, 1f), tween(300, easing = FastOutSlowInEasing), label = "progress")
-    Box(modifier.fillMaxWidth().height(height).background(p.field)) {
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(p.field)) {
         Box(Modifier.fillMaxWidth(shown).fillMaxHeight().background(color))
     }
 }
@@ -328,8 +378,8 @@ internal fun SeekBar(fraction: Float, color: Color, modifier: Modifier = Modifie
             .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> change.consume(); latest((change.position.x / width).coerceIn(0f, 1f)) } },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(height).background(p.field))
-        Box(Modifier.fillMaxWidth(shown).height(height).background(color))
+        Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(p.field))
+        Box(Modifier.fillMaxWidth(shown).height(height).clip(RoundedCornerShape(50)).background(color))
     }
 }
 

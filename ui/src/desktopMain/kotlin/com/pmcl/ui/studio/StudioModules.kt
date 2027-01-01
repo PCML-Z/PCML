@@ -1,6 +1,7 @@
 package com.pmcl.ui.studio
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -171,12 +173,12 @@ internal fun ModuleEditor(
     Column(Modifier.fillMaxSize().background(p.editor)) {
         Row(Modifier.fillMaxWidth().height(38.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.fillMaxHeight().background(module.color).padding(horizontal = 14.dp),
+                Modifier.fillMaxHeight().padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(module.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(module.icon, contentDescription = null, tint = module.color, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                FlatText(module.label, color = Color.White, weight = FontWeight.SemiBold)
+                FlatText(module.label, color = p.text, weight = FontWeight.SemiBold)
             }
             Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 module.sections.forEach { s ->
@@ -184,16 +186,17 @@ internal fun ModuleEditor(
                     Row(
                         Modifier
                             .fillMaxHeight()
-                            .background(if (on) module.color.lift(0.18f) else Color.Transparent)
+                            .clip(StudioControlShape)
+                            .background(if (on) p.selected else Color.Transparent)
                             .clickable { onSection(s.id) }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         s.icon?.let {
-                            Icon(it, contentDescription = null, tint = if (on) Color.White else module.color, modifier = Modifier.size(14.dp))
+                            Icon(it, contentDescription = null, tint = if (on) p.accent else module.color, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(6.dp))
                         }
-                        FlatText(I18n.t(s.labelKey), color = if (on) Color.White else p.text, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        FlatText(I18n.t(s.labelKey), color = if (on) p.accent else p.text, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
             }

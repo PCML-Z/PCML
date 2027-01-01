@@ -63,6 +63,7 @@ import com.pmcl.ui.viewmodel.openOfflineSkinsDir
 import com.pmcl.ui.viewmodel.refreshOfflineSkins
 import com.pmcl.ui.viewmodel.updateOfflineSkin
 import com.pmcl.ui.widget.PmclLazyColumn
+import com.pmcl.ui.widget.islandPageClearance
 import java.awt.FileDialog
 import java.awt.Frame
 
@@ -82,7 +83,7 @@ fun OfflineSkinsPage(vm: LauncherViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypewriterTitle(
                 I18n.t("content.offline_skin.title"),

@@ -1233,19 +1233,19 @@ private fun MainWindowContent(
         )
     } else Row(Modifier.fillMaxSize()) {
         SlideInFromStart(delayMs = 0, durationMs = 400) {
-            // 玻璃主题：侧边栏分层渲染 —— 底层独立模糊背景层（只画颜色），
-            // 上层 NavigationRail / SecondaryNavRail 透明背景 + 清晰文字图标。
+            // 透明主题下侧栏由共享的圆角衬底承载，导航控件自身保持透明。
             val glassOn = themeState.glassTheme && !themeState.materialTheme && !themeState.liveWallpaperGlass
             val wallpaperThrough = themeState.liveWallpaperGlass && !themeState.materialTheme
+            val floatingSidebar = glassOn || themeState.materialTheme || wallpaperThrough
             Box(Modifier.fillMaxHeight()) {
                 AnimatedNavSidebar(
                     inSecondary = inSecondary,
                     secondaryWidth = SecondaryNavRailWidth,
-                    glassBlur = glassOn,
+                    backdropAlpha = if (floatingSidebar) 0.68f else null,
                     primary = {
                         NavigationRail(
                             modifier = Modifier.fillMaxHeight(),
-                            containerColor = if (glassOn || themeState.materialTheme || wallpaperThrough) {
+                            containerColor = if (floatingSidebar) {
                                 androidx.compose.ui.graphics.Color.Transparent
                             } else {
                                 MaterialTheme.colorScheme.surface
@@ -1320,7 +1320,7 @@ private fun MainWindowContent(
                                 hiddenSectionIds = if (secondaryRailSpec.parentRoute == "settings") {
                                     secondaryHidden
                                 } else emptySet(),
-                                railModifier = if (glassOn || themeState.materialTheme || wallpaperThrough) {
+                                railModifier = if (floatingSidebar) {
                                     Modifier.background(androidx.compose.ui.graphics.Color.Transparent)
                                 } else Modifier
                             )

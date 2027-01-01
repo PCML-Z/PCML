@@ -519,8 +519,8 @@ internal fun CodeProjectsPanel(
                     },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(44.dp).background(Tiles.Navy), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Coffee, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Box(Modifier.size(44.dp).background(p.selected), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Coffee, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         FlatText(name, weight = FontWeight.Medium)

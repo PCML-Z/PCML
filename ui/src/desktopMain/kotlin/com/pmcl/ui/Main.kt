@@ -632,10 +632,10 @@ fun main() = application {
     }
 
     val studioWindows by vm.studioWindows.collectAsState()
-    LaunchedEffect(account?.isGenuine) {
-        if (account?.isGenuine != true) vm.closeAllStudioWindows()
+    LaunchedEffect(vm.isStudioAvailable, account?.isGenuine) {
+        if (!vm.isStudioAvailable || account?.isGenuine != true) vm.closeAllStudioWindows()
     }
-    if (account?.isGenuine == true) {
+    if (vm.isStudioAvailable && account?.isGenuine == true) {
         studioWindows.forEach { id ->
             key(id) {
                 com.pmcl.ui.studio.StudioWindow(vm, sharedThemeState, windowId = id, onClose = { vm.closeStudio(id) })
@@ -708,7 +708,7 @@ private fun readDarkThemePref(path: String): Boolean {
     } catch (_: Throwable) { false }
 }
 
-private fun pmclWindowTitle(): String {
+internal fun pmclWindowTitle(): String {
     val info = com.pmcl.core.LauncherBuildInfo.load()
     val version = info.binaryVersion()
     val base = if (version.isBlank()) "PMCL" else "PMCL $version"
@@ -786,6 +786,43 @@ private fun FrameWindowScope.BorderlessTitleBar(
     glassOn: Boolean = false,
     materialOn: Boolean = false
 ) {
+    BorderlessTitleBarContent(
+        title = title,
+        onMinimize = { window.extendedState = Frame.ICONIFIED },
+        onMaximize = {
+            window.extendedState =
+                if (window.extendedState == Frame.MAXIMIZED_BOTH)
+                    Frame.NORMAL
+                else
+                    Frame.MAXIMIZED_BOTH
+        },
+        onClose = onClose,
+        isDragging = isDragging,
+        vm = vm,
+        searchFocusRequester = searchFocusRequester,
+        glassOn = glassOn,
+        materialOn = materialOn,
+        dragModifier = windowDragModifier(isDragging)
+    )
+}
+
+/**
+ * 无边框窗口自定义标题栏的内容部分（不依赖窗口作用域）。
+ * 主窗口与宣传片离屏采集共用这一份实现，保证宣传片里的标题栏和真实窗口完全一致。
+ */
+@Composable
+internal fun BorderlessTitleBarContent(
+    title: String,
+    onMinimize: () -> Unit,
+    onMaximize: () -> Unit,
+    onClose: () -> Unit,
+    isDragging: MutableState<Boolean>,
+    vm: LauncherViewModel,
+    searchFocusRequester: FocusRequester,
+    glassOn: Boolean = false,
+    materialOn: Boolean = false,
+    dragModifier: Modifier = Modifier
+) {
     Box(Modifier.fillMaxWidth().height(38.dp)) {
         if (glassOn) {
             val blurRadius = LocalThemeState.current.glassBlur.coerceIn(0, 48).dp
@@ -816,9 +853,9 @@ private fun FrameWindowScope.BorderlessTitleBar(
                     .padding(start = 12.dp)
                     .fillMaxHeight()
                     .wrapContentHeight(Alignment.CenterVertically)
-                    .then(windowDragModifier(isDragging))
+                    .then(dragModifier)
             )
-            Spacer(Modifier.width(12.dp).fillMaxHeight().then(windowDragModifier(isDragging)))
+            Spacer(Modifier.width(12.dp).fillMaxHeight().then(dragModifier))
             // 搜索框：独立布局，不挂窗口拖拽，避免抢焦点/无法输入
             TopBarSearchField(
                 modifier = Modifier.width(280.dp),
@@ -826,23 +863,17 @@ private fun FrameWindowScope.BorderlessTitleBar(
                 focusRequester = searchFocusRequester,
                 compact = true
             )
-            Spacer(Modifier.weight(1f).fillMaxHeight().then(windowDragModifier(isDragging)))
+            Spacer(Modifier.weight(1f).fillMaxHeight().then(dragModifier))
             // 最小化
             IconButton(
-                onClick = { window.extendedState = Frame.ICONIFIED },
+                onClick = onMinimize,
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(Icons.Filled.Minimize, "最小化", modifier = Modifier.size(16.dp))
             }
             // 最大化/还原
             IconButton(
-                onClick = {
-                    window.extendedState =
-                        if (window.extendedState == Frame.MAXIMIZED_BOTH)
-                            Frame.NORMAL
-                        else
-                            Frame.MAXIMIZED_BOTH
-                },
+                onClick = onMaximize,
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(Icons.Filled.CropSquare, "最大化/还原", modifier = Modifier.size(14.dp))

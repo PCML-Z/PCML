@@ -191,14 +191,17 @@ fun InstancesPage(vm: LauncherViewModel) {
             ) {
                 items(
                     items = instances,
-                    key = { it.getInstanceId() }
+                    key = {
+                        it.getInstanceDir()?.toAbsolutePath()?.normalize()?.toString()
+                            ?: it.getInstanceId()
+                    }
                 ) { info ->
                     InstanceCard(
                         info = info,
                         isLaunching = instanceLaunching == info.getInstanceId(),
                         boundAccountName = vm.getBoundAccount(info)?.getUsername(),
                         vm = vm,
-                        onLaunch = { vm.launchInstance(info.getInstanceId()) },
+                        onLaunch = { vm.launchInstance(info) },
                         onCopy = { copyTarget = info },
                         onRename = { renameTarget = info },
                         onDelete = { deleteTarget = info },

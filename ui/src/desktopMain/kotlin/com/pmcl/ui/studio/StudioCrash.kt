@@ -205,8 +205,8 @@ internal fun CrashReportsEditor(
 
     Column(Modifier.fillMaxSize().background(p.editor)) {
         Row(Modifier.fillMaxWidth().height(36.dp).background(p.panel), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(36.dp).fillMaxHeight().background(Tiles.Red), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.BugReport, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Box(Modifier.width(36.dp).fillMaxHeight().background(p.selected), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.BugReport, contentDescription = null, tint = Tiles.Red, modifier = Modifier.size(16.dp))
             }
             FlatText(I18n.t("studio.crash") + " · " + target.name, weight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp))
             FlatText(I18n.t("studio.crash_count", reports.size.toString()), color = p.muted, size = 11)

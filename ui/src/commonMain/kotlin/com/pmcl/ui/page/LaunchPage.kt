@@ -68,6 +68,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.Image
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.ripple
 import androidx.compose.ui.graphics.ImageBitmap
+import com.pmcl.ui.theme.glassContainerColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.FontFamily
@@ -750,8 +752,8 @@ fun LaunchPage(vm: LauncherViewModel, onTitleChange: ((String) -> Unit)? = null)
                         if (!LocalPageTitleProvided.current) LauncherIslandTitle(I18n.t("launch.library_title"), page = IslandPage.Launch)
                     }
                     if (!studioOnHome) {
-                        TextButton(onClick = { vm.openStudio() }) {
-                            Text(I18n.t("launch.try_studio"))
+                        TextButton(onClick = { vm.openStudio() }, enabled = vm.isStudioAvailable) {
+                            Text(I18n.t(if (vm.isStudioAvailable) "launch.try_studio" else "launch.studio_unavailable"))
                         }
                     }
                     TextButton(
@@ -939,12 +941,18 @@ fun LaunchPage(vm: LauncherViewModel, onTitleChange: ((String) -> Unit)? = null)
                     }
                 }
             } else {
-                items(instances, key = { "instance-${it.getInstanceId()}" }) { info ->
+                items(
+                    instances,
+                    key = {
+                        it.getInstanceDir()?.toAbsolutePath()?.normalize()?.toString()
+                            ?: "instance-${it.getInstanceId()}"
+                    }
+                ) { info ->
                     LaunchInstanceRow(
                         info = info,
                         launching = instanceLaunching == info.getInstanceId(),
                         enabled = account != null && !gameRunning && instanceLaunching == null,
-                        onLaunch = { vm.launchInstance(info.getInstanceId()) }
+                        onLaunch = { vm.launchInstance(info) }
                     )
                 }
                 itemsIndexed(localInfos, key = { _, info -> info.getId() }) { index, info ->
@@ -1108,7 +1116,8 @@ fun LaunchPage(vm: LauncherViewModel, onTitleChange: ((String) -> Unit)? = null)
                 if (downloadMode) vm.installVersion(id) else vm.launch()
             },
             onOpenLibrary = { materialLibrary = true },
-            onOpenStudio = { vm.openStudio() }
+            onOpenStudio = { vm.openStudio() },
+            studioEnabled = vm.isStudioAvailable
         )
     } else {
     Column(Modifier.fillMaxSize()) {
@@ -2121,12 +2130,12 @@ fun PlayerAccountCornerCard(
     Box(
         modifier
             .height(48.dp)
-            .wrapContentWidth(align = Alignment.End, unbounded = true)
+            .width(338.dp)
     ) {
         val avatarUrls = account?.avatarUrls?.toList().orEmpty()
         AnimatedVisibility(
             visible = showCard,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 40.dp),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).zIndex(1f),
             enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
             exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
         ) {
@@ -2198,6 +2207,7 @@ fun PlayerAccountCornerCard(
             Modifier
                 .align(Alignment.CenterEnd)
                 .size(48.dp)
+                .zIndex(2f)
                 .clip(CircleShape)
                 .border(1.5.dp, Color.Black, CircleShape)
                 .hoverable(avatarHoverInteraction)
@@ -2224,13 +2234,41 @@ fun PlayerAccountCornerCard(
                 .align(Alignment.CenterEnd)
                 .size(48.dp)
         ) {
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            val menuShape = RoundedCornerShape(20.dp)
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier
+                    .width(300.dp)
+                    .clip(menuShape)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.42f),
+                                Color.White.copy(alpha = 0.10f),
+                                Color.White.copy(alpha = 0.24f)
+                            )
+                        ),
+                        shape = menuShape
+                    ),
+                shape = menuShape,
+                containerColor = glassContainerColor(
+                    solid = MaterialTheme.colorScheme.surface,
+                    glassAlpha = 0.72f
+                ),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
+            ) {
                 accounts.forEach { savedAccount ->
                     val isCurrent = savedAccount.uuid == account?.uuid
                     DropdownMenuItem(
                         text = {
                             Column {
-                                Text(savedAccount.username)
+                                Text(
+                                    savedAccount.username,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
+                                )
                                 Text(
                                     when (savedAccount.type) {
                                         com.pmcl.core.auth.Account.AccountType.OFFLINE -> "离线账号"
@@ -2240,7 +2278,10 @@ fun PlayerAccountCornerCard(
                                         null -> ""
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isCurrent)
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         },

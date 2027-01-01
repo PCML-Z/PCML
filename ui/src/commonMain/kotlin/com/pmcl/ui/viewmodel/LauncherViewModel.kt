@@ -3,6 +3,7 @@ package com.pmcl.ui.viewmodel
 import com.google.gson.reflect.TypeToken
 import com.pmcl.core.automation.AutomationCommand
 import com.pmcl.core.LauncherConfig
+import com.pmcl.core.LauncherBuildInfo
 import com.pmcl.core.LauncherCore
 import com.pmcl.core.auth.Account
 import com.pmcl.core.auth.AccountStore
@@ -55,7 +56,6 @@ import com.pmcl.core.launch.CrashAnalyzer
 import com.pmcl.core.compliance.DownloadCompliance
 import com.pmcl.core.instance.InstanceInfo
 import com.pmcl.core.instance.InstanceManager
-import com.pmcl.core.web.WikiBrowser
 import com.pmcl.core.i18n.I18n
 import com.pmcl.music.source.AudioSourceResolver
 import com.pmcl.music.player.MusicPlayer
@@ -1182,6 +1182,7 @@ class LauncherViewModel {
     }
 
     /** PMCL Studio 工作站窗口，可以多开，每个窗口一个递增 id */
+    val isStudioAvailable: Boolean = !LauncherBuildInfo.load().channel().equals("release", ignoreCase = true)
     private val _studioWindows = MutableStateFlow<List<Int>>(emptyList())
     val studioWindows: StateFlow<List<Int>> = _studioWindows.asStateFlow()
     private val studioWindowSeq = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1208,12 +1209,14 @@ class LauncherViewModel {
 
     /** 主界面入口：已有窗口就把最近打开的那个提到前台，否则新开一个 */
     fun openStudio() {
+        if (!isStudioAvailable) return
         if (!requireGenuineAccountForStudio()) return
         val last = _studioWindows.value.lastOrNull()
         if (last != null) focusStudio(last) else newStudioWindow()
     }
 
     fun newStudioWindow(): Int? {
+        if (!isStudioAvailable) return null
         if (!requireGenuineAccountForStudio()) return null
         val id = studioWindowSeq.incrementAndGet()
         _studioWindows.update { it + id }
@@ -1221,6 +1224,7 @@ class LauncherViewModel {
     }
 
     fun focusStudio(id: Int) {
+        if (!isStudioAvailable) return
         if (!requireGenuineAccountForStudio()) return
         _studioFocus.update { id to it.second + 1 }
     }
@@ -4561,19 +4565,6 @@ class LauncherViewModel {
     fun testProxyConnection(): String = core.testProxyConnection()
 
 
-    // ============ Wiki 浏览 ============
-
-    fun openWikiUrl(url: String) {
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) { WikiBrowser.open(url) }
-                _status.value = I18n.t("status.wiki_opened", url)
-            } catch (e: Throwable) {
-                _status.value = I18n.t("status.open_failed", e.message ?: I18n.t("common.unknown"))
-            }
-        }
-    }
-
     // ============ 语言切换 ============
 
     fun setLanguage(lang: String) {
@@ -4923,6 +4914,12 @@ class LauncherViewModel {
     /** 启动实例 */
     fun launchInstance(instanceId: String, quickPlay: com.pmcl.core.launch.QuickPlay? = null) {
         val info = _instances.value.find { it.getInstanceId() == instanceId } ?: return
+        launchInstance(info, quickPlay)
+    }
+
+    /** 按列表中的实例对象启动，避免重复 ID 时启动到另一条同 ID 记录。 */
+    fun launchInstance(info: InstanceInfo, quickPlay: com.pmcl.core.launch.QuickPlay? = null) {
+        val instanceId = info.getInstanceId()
         if (info.nativeClientId.isNotBlank()) {
             _selectedInstanceId.value = instanceId
             launchNativeClient(info.nativeClientId)

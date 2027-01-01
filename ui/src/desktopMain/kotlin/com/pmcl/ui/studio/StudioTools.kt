@@ -141,15 +141,14 @@ internal fun DiagnoseEditor(
             )
         }
         integrityError?.let {
-            FlatText(I18n.t("studio.diag_integrity_fail", it), color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Red).padding(10.dp))
+            StatusBanner(I18n.t("studio.diag_integrity_fail", it), Tiles.Red)
         }
         integrity?.let { r ->
             val ok = r.isOk
-            FlatText(
+            StatusBanner(
                 if (ok) I18n.t("studio.diag_integrity_ok")
                 else I18n.t("studio.diag_integrity_bad", r.issueCount.toString(), r.missing.size.toString(), r.hashMismatch.size.toString()),
-                color = Color.White,
-                modifier = Modifier.fillMaxWidth().background(if (ok) Tiles.Forest else Tiles.Orange).padding(10.dp)
+                if (ok) Tiles.Forest else Tiles.Orange
             )
         }
         if (list == null) {
@@ -280,7 +279,7 @@ internal fun CompareEditor(
             Block(I18n.t("studio.compare_push"), onClick = { copyMissing(false) }, fill = Tiles.Teal, enabled = onlyLeft > 0 && rightDir != null, height = 36.dp)
             Block("", onClick = { reload++ }, icon = Icons.Filled.Refresh, height = 36.dp)
         }
-        message?.let { FlatText(it, color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Forest).padding(8.dp)) }
+        message?.let { StatusBanner(it, Tiles.Forest) }
         if (other == null) {
             CenterNote(I18n.t("studio.compare_empty"))
             return@Column

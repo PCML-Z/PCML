@@ -3,6 +3,7 @@ package com.pmcl.ui.studio
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -153,9 +156,10 @@ private fun GroupRow(label: String, count: Int, open: Boolean, color: Color, onT
         FlatText(label, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         FlatText(
             count.toString(),
-            color = Color.White,
+            color = color,
             size = 11,
-            modifier = Modifier.fillMaxHeight().background(color).padding(horizontal = 10.dp, vertical = 7.dp)
+            weight = FontWeight.Medium,
+            modifier = Modifier.fillMaxHeight().background(color.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp)
         )
     }
 }
@@ -178,7 +182,7 @@ private fun TargetRow(
     val hovered by source.collectIsHoveredAsState()
     val bg by animateColorAsState(
         when {
-            selected -> tint
+            selected -> p.selected
             hovered -> p.hover
             else -> Color.Transparent
         },
@@ -190,19 +194,25 @@ private fun TargetRow(
             .fillMaxWidth()
             .height(30.dp)
             .entrance(index)
+            .clip(StudioControlShape)
             .background(bg)
             .hoverable(source)
             .clickable(interactionSource = source, indication = null, onClick = onPick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(30.dp).background(if (selected) tint.lift(0.14f) else tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = if (selected) Color.White else tint, modifier = Modifier.size(14.dp))
+        Box(Modifier.width(3.dp).fillMaxHeight().background(if (selected) p.accent else Color.Transparent))
+        Box(
+            Modifier.padding(start = 4.dp).size(24.dp).clip(StudioControlShape)
+                .background(tint.copy(alpha = if (p.dark) 0.2f else 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = if (selected) p.accent else tint, modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.width(8.dp))
-        FlatText(target.name, color = if (selected) Color.White else p.text, modifier = Modifier.weight(1f))
+        FlatText(target.name, color = if (selected) p.accent else p.text, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
         val detail = if (target.kind == TargetKind.INSTANCE) target.versionId else target.detail
         if (detail.isNotBlank()) {
-            FlatText(detail, color = if (selected) Color.White.copy(alpha = 0.8f) else p.muted, size = 11, modifier = Modifier.padding(horizontal = 6.dp))
+            FlatText(detail, color = p.muted, size = 11, modifier = Modifier.padding(horizontal = 6.dp))
         }
         if (running) Box(Modifier.size(8.dp).background(Tiles.Orange))
         if (favorite || hovered || selected) {
@@ -220,8 +230,13 @@ private fun TargetRow(
             }
         }
         if (selected) {
-            Box(Modifier.size(30.dp).background(Tiles.Forest).clickable(onClick = onRun), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = I18n.t("studio.run"), tint = Color.White, modifier = Modifier.size(16.dp))
+            Box(
+                Modifier.size(30.dp).clip(StudioControlShape)
+                    .background(p.ok.copy(alpha = if (p.dark) 0.24f else 0.10f))
+                    .clickable(onClick = onRun),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = I18n.t("studio.run"), tint = p.ok, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -244,9 +259,9 @@ internal fun FilesPanel(
         }
         FlatText(
             root.toString(),
-            color = Color.White,
+            color = p.muted,
             size = 10,
-            modifier = Modifier.fillMaxWidth().background(Tiles.Gold).padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 10.dp, vertical = 5.dp)
         )
         val expanded = remember(root) { mutableStateMapOf<Path, Boolean>() }
         val children = remember(root) { mutableStateMapOf<Path, List<Path>>() }
@@ -334,28 +349,31 @@ internal fun RunPanel(
         } else {
             val color = if (target.kind == TargetKind.VERSION) Tiles.Blue else Tiles.Navy
             Column(
-                Modifier.fillMaxWidth().height(92.dp).background(color).clickable { onOverview(target) }.padding(14.dp),
+                Modifier.fillMaxWidth().height(92.dp).clip(StudioControlShape)
+                    .background(p.panelAlt).border(1.dp, p.outline, StudioControlShape)
+                    .clickable { onOverview(target) }.padding(14.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
             ) {
                 FlatText(
                     if (target.kind == TargetKind.VERSION) I18n.t("studio.kind_version") else I18n.t("studio.kind_instance") + " · " + target.versionId,
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = p.muted,
                     size = 11
                 )
-                FlatText(target.name, color = Color.White, size = 18, weight = FontWeight.Light)
+                FlatText(target.name, color = color, size = 18, weight = FontWeight.Medium)
             }
             Block(
                 I18n.t("studio.run"),
                 onClick = { onRun(target) },
                 icon = Icons.Filled.PlayArrow,
-                fill = Tiles.Forest,
+                fill = p.accent,
                 modifier = Modifier.fillMaxWidth(),
-                height = 46.dp
+                height = 40.dp,
+                emphasis = true
             )
         }
         Row(Modifier.fillMaxWidth().height(40.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(Tiles.Plum), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.AccountCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Box(Modifier.size(40.dp).background(p.panelAlt), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.AccountCircle, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
             }
             Column(Modifier.padding(horizontal = 10.dp)) {
                 FlatText(I18n.t("studio.account"), color = p.muted, size = 10)
@@ -363,8 +381,8 @@ internal fun RunPanel(
             }
         }
         Row(Modifier.fillMaxWidth().height(32.dp).background(p.strip), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).background(Tiles.Teal), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Coffee, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+            Box(Modifier.size(32.dp).background(p.panelAlt), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Coffee, contentDescription = null, tint = p.accent, modifier = Modifier.size(15.dp))
             }
             FlatText(
                 if (required > 0) I18n.t("studio.java_need", required.toString()) else I18n.t("studio.java_list"),

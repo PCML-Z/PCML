@@ -180,7 +180,10 @@ internal fun InstancesModule(ctx: ModuleCtx) {
                     EmptyState(mt("instances_empty"), PmclIcons.Instances, mt("new_instance"), ctx.color) { creating = true }
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        itemsIndexed(shown, key = { _, it -> it.instanceId }) { i, info ->
+                        itemsIndexed(
+                            shown,
+                            key = { _, info -> info.instanceDir.toAbsolutePath().normalize().toString() }
+                        ) { i, info ->
                             val busy = launching == info.instanceId
                             ItemRow(
                                 info.name,
@@ -193,7 +196,7 @@ internal fun InstancesModule(ctx: ModuleCtx) {
                                 onClick = { selectedId = info.instanceId; creating = false }
                             ) {
                                 RowButton(Icons.Filled.FolderOpen, { vm.openDir(info.instanceDir.toFile()) })
-                                RowButton(Icons.Filled.PlayArrow, { vm.launchInstance(info.instanceId) }, Tiles.Forest, enabled = launching == null && info.isLaunchable,
+                                RowButton(Icons.Filled.PlayArrow, { vm.launchInstance(info) }, Tiles.Forest, enabled = launching == null && info.isLaunchable,
                                     label = if (busy) I18n.t("studio.loading") else mt("launch"))
                             }
                         }

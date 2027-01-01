@@ -525,7 +525,6 @@ private fun PortraitHubHeader(
                 PortraitMenuRow("download.local_games") { onMenu(false); onOpen(NavDestination.Download, "games") }
                 PortraitMenuRow("nav.market") { onMenu(false); onOpen(NavDestination.Download, "market") }
                 PortraitMenuRow("nav.queue") { onMenu(false); onOpen(NavDestination.Download, "queue") }
-                PortraitMenuRow("nav.wiki") { onMenu(false); onOpen(NavDestination.Download, "wiki") }
             }
         }
         Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {

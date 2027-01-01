@@ -99,6 +99,7 @@ fun SecondaryNavRail(
     val glassChrome = theme.materialTheme || theme.glassTheme || theme.liveWallpaperGlass
 
     Surface(
+        shape = RoundedCornerShape(24.dp),
         color = if (glassChrome) Color.Transparent else MaterialTheme.colorScheme.surface,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,

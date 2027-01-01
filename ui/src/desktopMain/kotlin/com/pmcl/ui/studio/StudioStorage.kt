@@ -127,9 +127,7 @@ internal fun StorageEditor(vm: LauncherViewModel, target: StudioTarget, onReveal
                 Block("", onClick = { dir?.let(onReveal) }, icon = Icons.Filled.FolderOpen, fill = Tiles.Gold, modifier = Modifier.fillMaxWidth().weight(1f), height = 48.dp)
             }
         }
-        message?.let {
-            FlatText(it, color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Forest).padding(horizontal = 12.dp, vertical = 7.dp))
-        }
+        message?.let { StatusBanner(it, Tiles.Forest) }
         // 拼接色带：每段宽度按占比，长出来的动画
         BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp).background(p.panelAlt)) {
             val width = maxWidth

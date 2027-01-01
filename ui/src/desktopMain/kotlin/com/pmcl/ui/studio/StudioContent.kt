@@ -317,7 +317,7 @@ private fun ModsContent(gameDir: Path, query: String, reload: Int, onReveal: (Pa
             AnimatedVisibility(showIssues && metaReady, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                     if (issues.isEmpty()) {
-                        FlatText(I18n.t("studio.inspect_none"), color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Forest).padding(horizontal = 12.dp, vertical = 8.dp))
+                        StatusBanner(I18n.t("studio.inspect_none"), Tiles.Forest)
                     }
                     issues.forEachIndexed { i, issue ->
                         Row(
@@ -330,7 +330,7 @@ private fun ModsContent(gameDir: Path, query: String, reload: Int, onReveal: (Pa
                     }
                 }
             }
-            message?.let { FlatText(it, color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Red).padding(8.dp)) }
+            message?.let { StatusBanner(it, Tiles.Red) }
             if (shown.isEmpty()) {
                 CenterNote(I18n.t("studio.mods_empty"))
                 return@Column
@@ -432,17 +432,17 @@ private fun ModsContent(gameDir: Path, query: String, reload: Int, onReveal: (Pa
 private fun ModInspector(mod: ModFile, meta: ModMeta?, onToggle: () -> Unit, onReveal: () -> Unit, onClose: () -> Unit) {
     val p = LocalStudio.current
     Column(Modifier.width(340.dp).fillMaxHeight().background(p.panel)) {
-        Row(Modifier.fillMaxWidth().height(96.dp).background(Tiles.Teal), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(96.dp).background(Tiles.Teal.lift(0.12f)), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().height(96.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(72.dp).padding(12.dp).background(Tiles.Teal.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
                 val icon = meta?.icon
-                if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(64.dp), filterQuality = FilterQuality.None)
-                else Icon(Icons.Filled.Extension, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+                if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(48.dp), filterQuality = FilterQuality.None)
+                else Icon(Icons.Filled.Extension, contentDescription = null, tint = Tiles.Teal, modifier = Modifier.size(36.dp))
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                FlatText(meta?.name?.ifBlank { null } ?: mod.name, color = Color.White, size = 15, weight = FontWeight.SemiBold, lines = 2)
-                FlatText(meta?.version.orEmpty(), color = Color.White.copy(alpha = 0.85f), size = 11)
+                FlatText(meta?.name?.ifBlank { null } ?: mod.name, color = p.text, size = 15, weight = FontWeight.SemiBold, lines = 2)
+                FlatText(meta?.version.orEmpty(), color = p.muted, size = 11)
             }
-            Block("", onClick = onClose, icon = Icons.Filled.Close, fill = Tiles.Teal, height = 96.dp)
+            Block("", onClick = onClose, icon = Icons.Filled.Close, height = 36.dp)
         }
         Row(Modifier.fillMaxWidth().height(36.dp)) {
             Block(
@@ -548,7 +548,7 @@ private fun PacksContent(vm: LauncherViewModel, gameDir: Path, query: String, re
             lines = 2,
             modifier = Modifier.fillMaxWidth().background(if (!canEdit || gameRunning) Tiles.Orange else p.panel).padding(horizontal = 12.dp, vertical = 7.dp)
         )
-        message?.let { FlatText(it, color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Red).padding(8.dp)) }
+        message?.let { StatusBanner(it, Tiles.Red) }
         if (shown.isEmpty()) {
             CenterNote(I18n.t("studio.packs_empty"))
             return@Column
@@ -976,17 +976,17 @@ private fun ScreenshotsContent(gameDir: Path, query: String, reload: Int, onReve
                         }
                     }
             ) {
-                Row(Modifier.fillMaxWidth().height(36.dp).background(Tiles.Plum), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(36.dp).background(p.panel), verticalAlignment = Alignment.CenterVertically) {
                     FlatText(
                         (index + 1).toString() + " / " + shown.size + "  ·  " + current.fileName.toString(),
-                        color = Color.White,
+                        color = p.text,
                         weight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 12.dp).weight(1f)
                     )
-                    Block("‹", onClick = { shown.getOrNull(index - 1)?.let { preview = it } }, fill = Tiles.Plum, enabled = index > 0, height = 36.dp)
-                    Block("›", onClick = { shown.getOrNull(index + 1)?.let { preview = it } }, fill = Tiles.Plum, enabled = index < shown.size - 1, height = 36.dp)
-                    Block(I18n.t("studio.reveal_dir"), onClick = { onReveal(current.parent) }, icon = Icons.Filled.FolderOpen, fill = Tiles.Gold, height = 36.dp)
-                    Block("", onClick = { preview = null }, icon = Icons.Filled.Close, fill = Tiles.Red, height = 36.dp)
+                    Block("‹", onClick = { shown.getOrNull(index - 1)?.let { preview = it } }, enabled = index > 0, height = 36.dp)
+                    Block("›", onClick = { shown.getOrNull(index + 1)?.let { preview = it } }, enabled = index < shown.size - 1, height = 36.dp)
+                    Block(I18n.t("studio.reveal_dir"), onClick = { onReveal(current.parent) }, icon = Icons.Filled.FolderOpen, height = 36.dp)
+                    Block("", onClick = { preview = null }, icon = Icons.Filled.Close, height = 36.dp)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val bitmap = full

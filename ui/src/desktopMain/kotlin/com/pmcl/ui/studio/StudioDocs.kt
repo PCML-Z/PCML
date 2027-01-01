@@ -576,7 +576,7 @@ internal fun DocumentEditor(
             Block("", onClick = { onReveal(meta.path.parent ?: meta.path) }, icon = Icons.Filled.FolderOpen, height = 36.dp)
         }
         message?.let {
-            FlatText(it, color = Color.White, modifier = Modifier.fillMaxWidth().background(Tiles.Navy).padding(8.dp))
+            FlatText(it, color = p.text, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(8.dp))
         }
         when (val view = preview) {
             null -> CenterNote(I18n.t("studio.loading"))
@@ -601,7 +601,7 @@ private fun TextPreview(lines: List<String>, note: String) {
     val clipboard = LocalClipboardManager.current
     Column(Modifier.fillMaxSize()) {
         if (note.isNotBlank()) {
-            FlatText(note, color = Color.White, size = 11, modifier = Modifier.fillMaxWidth().background(Tiles.Graphite).padding(horizontal = 12.dp, vertical = 6.dp))
+            FlatText(note, color = p.muted, size = 11, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 6.dp))
         }
         Row(Modifier.fillMaxWidth().height(30.dp).background(p.panel), verticalAlignment = Alignment.CenterVertically) {
             FlatText(I18n.t("studio.lines_n", lines.size.toString()), color = p.muted, size = 11, modifier = Modifier.padding(horizontal = 12.dp).weight(1f))
@@ -621,7 +621,7 @@ private fun TablePreview(rows: List<List<String>>, note: String) {
     val cols = rows.maxOfOrNull { it.size } ?: 0
     Column(Modifier.fillMaxSize()) {
         if (note.isNotBlank()) {
-            FlatText(note, color = Color.White, size = 11, modifier = Modifier.fillMaxWidth().background(Tiles.Graphite).padding(horizontal = 12.dp, vertical = 6.dp))
+            FlatText(note, color = p.muted, size = 11, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 6.dp))
         }
         val hScroll = rememberScrollState()
         Column(Modifier.fillMaxSize().horizontalScroll(hScroll).verticalScroll(rememberScrollState())) {
@@ -646,12 +646,12 @@ private fun SlidesPreview(slides: List<Pair<String, List<String>>>, note: String
     val p = LocalStudio.current
     Column(Modifier.fillMaxSize()) {
         if (note.isNotBlank()) {
-            FlatText(note, color = Color.White, size = 11, modifier = Modifier.fillMaxWidth().background(Tiles.Graphite).padding(horizontal = 12.dp, vertical = 6.dp))
+            FlatText(note, color = p.muted, size = 11, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 6.dp))
         }
         LazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(slides) { index, (title, lines) ->
                 Column(Modifier.fillMaxWidth().entrance(index).padding(bottom = 2.dp)) {
-                    FlatText(title, color = Color.White, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(Tiles.Orange).padding(horizontal = 14.dp, vertical = 8.dp))
+                    FlatText(title, color = p.text, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 14.dp, vertical = 8.dp))
                     if (lines.isEmpty()) {
                         FlatText("—", color = p.muted, modifier = Modifier.padding(12.dp))
                     } else {
@@ -672,9 +672,9 @@ private fun MindPreview(root: MindNode, editable: Boolean, onChange: () -> Unit)
     Column(Modifier.fillMaxSize()) {
         FlatText(
             if (editable) I18n.t("studio.doc_mind_edit_hint") else I18n.t("studio.doc_mind_view_hint"),
-            color = Color.White,
+            color = p.muted,
             size = 11,
-            modifier = Modifier.fillMaxWidth().background(Tiles.Purple).padding(horizontal = 12.dp, vertical = 6.dp)
+            modifier = Modifier.fillMaxWidth().background(p.panelAlt).padding(horizontal = 12.dp, vertical = 6.dp)
         )
         LazyColumn(Modifier.fillMaxSize()) {
             val rows = ArrayList<Pair<MindNode, Int>>()

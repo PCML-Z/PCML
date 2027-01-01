@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pmcl.core.i18n.I18n
 import com.pmcl.core.compliance.DownloadCompliance
+import com.pmcl.ui.animation.AnimatedSegmentedSelector
 import com.pmcl.ui.animation.LocalPortrait
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.core.modloader.ModLoader
@@ -115,32 +116,33 @@ fun DownloadPage(vm: LauncherViewModel) {
         val genuine = account?.isGenuine == true
         LaunchedEffect(Unit) { vm.refreshCompliance() }
 
-        // Tab 选择。竖屏列窄，标签改成可横滑，避免八个名字挤在一行里。
-        val loaderTabs: @Composable () -> Unit = {
-            listOf(
+        // 加载器选择：使用 PMCL 玻璃分段控件；窄屏保留横向滚动。
+        val portrait = LocalPortrait.current
+        AnimatedSegmentedSelector(
+            items = listOf(
                 "Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "Forbric", "ECXP-Forbric+",
                 I18n.t("native.tab")
-            ).forEachIndexed { i, label ->
-                Tab(selected = tab == i, onClick = {
-                    tab = i
-                    selectedLoaderVersion = null
-                    if (i == TAB_FORBRIC || i == TAB_ECXP) selectedGameVersion = "26.2"
-                    if (i in 1..TAB_ECXP) {
-                        val game = when (i) {
-                            TAB_FORBRIC -> "26.2"
-                            TAB_ECXP -> selectedGameVersion
-                            else -> selectedGameVersion
-                        }
-                        vm.listModLoaderVersions(downloadTabLoader(i), game)
+            ),
+            selectedIndex = tab,
+            onSelect = { i ->
+                tab = i
+                selectedLoaderVersion = null
+                if (i == TAB_FORBRIC || i == TAB_ECXP) selectedGameVersion = "26.2"
+                if (i in 1..TAB_ECXP) {
+                    val game = when (i) {
+                        TAB_FORBRIC -> "26.2"
+                        TAB_ECXP -> selectedGameVersion
+                        else -> selectedGameVersion
                     }
-                }) { Text(label, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1) }
-            }
-        }
-        if (LocalPortrait.current) {
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) { loaderTabs() }
-        } else {
-            TabRow(selectedTabIndex = tab) { loaderTabs() }
-        }
+                    vm.listModLoaderVersions(downloadTabLoader(i), game)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            fillWidth = !portrait,
+            scrollable = portrait,
+            shape = RoundedCornerShape(12.dp),
+            height = 44.dp
+        )
 
         Spacer(Modifier.height(16.dp))
 

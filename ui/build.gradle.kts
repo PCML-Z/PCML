@@ -364,7 +364,25 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
         .enumConstants
         .first { (it as Enum<*>).name == "ZIP" }
     @Suppress("UNCHECKED_CAST")
-    val property = javaClass.getMethod("getCompressionLevel\$compose").invoke(this)
-        as org.gradle.api.provider.Property<Any>
-    property.set(zip)
+        val property = javaClass.getMethod("getCompressionLevel\$compose").invoke(this)
+            as org.gradle.api.provider.Property<Any>
+        property.set(zip)
+}
+
+// 宣传片素材采集：离屏渲染真实 UI 成序列帧，不依赖屏幕录制权限。
+// 用法：./gradlew :ui:promoCapture --args="promo/frames smoke"
+tasks.register<JavaExec>("promoCapture") {
+    group = "promo"
+    description = "离屏渲染真实 PMCL UI 为宣传片序列帧"
+    dependsOn("compileKotlinDesktop", "desktopProcessResources")
+    val desktopMain = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    classpath = files(desktopMain.output.allOutputs, configurations.named("desktopRuntimeClasspath"))
+    mainClass.set("com.pmcl.ui.PromoCaptureKt")
+    jvmArgs(
+        "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
+        "--add-exports=java.desktop/sun.lwawt=ALL-UNNAMED",
+        "--add-exports=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
+        "-Djava.awt.headless=false"
+    )
+    workingDir = rootProject.projectDir
 }

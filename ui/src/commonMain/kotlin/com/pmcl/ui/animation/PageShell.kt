@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -63,7 +64,7 @@ fun <T> AnimatedPageSwitch(
 ) {
     AnimatedContent(
         targetState = targetState,
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         transitionSpec = {
             val duration = MotionTokens.DURATION_MEDIUM
             val transition = when {
@@ -115,6 +116,7 @@ fun <T> AnimatedPageSwitch(
             Modifier
                 .fillMaxSize()
                 .blur(if (exiting) 6.dp else 0.dp)
+                .clipToBounds()
                 .drawWithContent {
                     if (!exiting) {
                         snapshotLayer.record {

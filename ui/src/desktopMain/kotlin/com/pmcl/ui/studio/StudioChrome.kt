@@ -22,6 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -156,21 +159,41 @@ internal fun FrameWindowScope.ResizeEdges(scope: BoxScope) {
     }
 }
 
-/** 标题栏右侧的窗口按钮：整块色块，关闭悬停变红。 */
+/** Fluent title-bar control with semantic hover treatment. */
 @Composable
 internal fun WindowButton(icon: ImageVector, label: String, base: Color, hoverColor: Color, width: Dp = 46.dp, onClick: () -> Unit) {
+    val p = LocalStudio.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
+    val shape = StudioControlShape
+    val destructive = hoverColor == Color(0xFFE81123)
+    val primary = base == Tiles.Forest
+    val background = when {
+        hovered && destructive -> p.error.copy(alpha = if (p.dark) 0.24f else 0.12f).compositeOver(p.panel)
+        hovered -> p.hover
+        primary -> base.copy(alpha = if (p.dark) 0.2f else 0.1f).compositeOver(p.panel)
+        else -> Color.Transparent
+    }
     Box(
         Modifier
             .width(width)
             .fillMaxHeight()
-            .background(if (hovered) hoverColor else base)
+            .clip(shape)
+            .background(background)
             .hoverable(source)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(15.dp))
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = when {
+                hovered && destructive -> p.error
+                primary -> base
+                else -> p.text
+            },
+            modifier = Modifier.size(15.dp)
+        )
     }
 }
 
@@ -182,10 +205,11 @@ internal fun TitleTab(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxHeight()
+            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
             .background(
                 when {
                     active -> p.panel
-                    hovered -> p.accent.lift(0.12f)
+                    hovered -> p.hover
                     else -> Color.Transparent
                 }
             )
@@ -196,18 +220,27 @@ internal fun TitleTab(label: String, active: Boolean, onClick: () -> Unit) {
     ) {
         FlatText(
             label,
-            color = if (active) p.accent else Color.White,
+            color = if (active) p.accent else p.text,
             weight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal
         )
+        if (active) GrowBar(true, p.accent, Modifier.align(Alignment.BottomCenter), height = 2.dp)
     }
 }
 
 @Composable
 internal fun StatusSegment(text: String, color: Color, modifier: Modifier = Modifier, bold: Boolean = false) {
-    Row(modifier.fillMaxHeight().background(color), verticalAlignment = Alignment.CenterVertically) {
+    val p = LocalStudio.current
+    val shape = StudioControlShape
+    val chip = color.copy(alpha = if (p.dark) 0.22f else 0.1f).compositeOver(p.panel)
+    val ink = if (p.dark) color.lift(0.45f) else color
+    Row(
+        modifier.fillMaxHeight().padding(vertical = 5.dp)
+            .clip(shape).background(chip).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         FlatText(
             text,
-            color = inkOn(color),
+            color = ink,
             size = 11,
             weight = if (bold) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 10.dp)

@@ -2487,7 +2487,13 @@ private fun ModDownloadTargetDialog(
                                 onClick = { instancePick = "" }
                             )
                         }
-                        items(versionInstances.size, key = { versionInstances[it].instanceId }) { index ->
+                        items(
+                            versionInstances.size,
+                            key = {
+                                versionInstances[it].instanceDir?.toAbsolutePath()?.normalize()?.toString()
+                                    ?: versionInstances[it].instanceId
+                            }
+                        ) { index ->
                             val inst = versionInstances[index]
                             MarketInstanceChoice(
                                 title = inst.name?.ifBlank { inst.instanceId } ?: inst.instanceId,

@@ -14,6 +14,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.RectangleShape
 import java.nio.file.Paths
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -97,6 +100,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -129,6 +133,9 @@ import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.geom.RoundRectangle2D
 
 private val isMac = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("mac")
 private val modKey = if (isMac) "⌘" else "Ctrl+"
@@ -512,12 +519,29 @@ fun StudioWindow(vm: LauncherViewModel, themeState: ThemeState, windowId: Int = 
         state = state,
         undecorated = true,
         resizable = true,
+        transparent = true,
         onPreviewKeyEvent = { onKey(it) }
     ) {
         val frame = remember(window) { WindowFrame(window) }
-        DisposableEffect(window) {
+        DisposableEffect(window, frame.maximized) {
             window.minimumSize = java.awt.Dimension(MIN_WIDTH, MIN_HEIGHT)
-            onDispose { }
+            val updateShape = {
+                window.background = java.awt.Color(0, 0, 0, 0)
+                window.shape = if (frame.maximized) null else RoundRectangle2D.Double(
+                    0.0,
+                    0.0,
+                    window.width.toDouble(),
+                    window.height.toDouble(),
+                    40.0,
+                    40.0
+                )
+            }
+            val listener = object : ComponentAdapter() {
+                override fun componentResized(event: ComponentEvent?) = updateShape()
+            }
+            window.addComponentListener(listener)
+            updateShape()
+            onDispose { window.removeComponentListener(listener) }
         }
         LaunchedEffect(focus) {
             if (focus.first == windowId && focus.second > 0) {
@@ -541,12 +565,19 @@ fun StudioWindow(vm: LauncherViewModel, themeState: ThemeState, windowId: Int = 
                     val p = LocalStudio.current
                     val active = activeTab()
                     val drag = dragArea(frame) {}
-                    Box(Modifier.fillMaxSize().background(p.window)) {
+                    val windowShape = if (frame.maximized) RectangleShape else StudioWindowShape
+                    Box(
+                        Modifier.fillMaxSize()
+                            .clip(windowShape)
+                            .background(p.window)
+                            .border(1.dp, p.outline.copy(alpha = 0.65f), windowShape)
+                    ) {
+                        AcrylicBackdrop(Modifier.fillMaxSize())
                         Column(Modifier.fillMaxSize()) {
                             // 标题栏
-                            ChromeRow(40.dp, p.accent) {
+                            ChromeRow(40.dp, p.panel) {
                                 Box(Modifier.fillMaxHeight().then(drag).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    FlatText("PMCL Studio", color = Color.White, weight = FontWeight.SemiBold, size = 13)
+                                    FlatText("PMCL Studio", color = p.text, weight = FontWeight.SemiBold, size = 13)
                                 }
                                 if (windows.size > 1) {
                                     StatusSegment(windowLabel(windowId), p.accentDeep)
@@ -567,15 +598,18 @@ fun StudioWindow(vm: LauncherViewModel, themeState: ThemeState, windowId: Int = 
                                     Modifier
                                         .width(300.dp)
                                         .fillMaxHeight()
-                                        .background(p.accentDeep)
+                                        .padding(vertical = 5.dp)
+                                        .clip(StudioControlShape)
+                                        .background(p.field)
+                                        .border(1.dp, p.outline, StudioControlShape)
                                         .clickable { paletteOpen = true }
                                         .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Filled.Search, contentDescription = null, tint = p.muted, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    FlatText(I18n.t("studio.palette_hint"), color = Color.White.copy(alpha = 0.75f), modifier = Modifier.weight(1f))
-                                    FlatText(modKey + "K", color = Color.White.copy(alpha = 0.6f), size = 11)
+                                    FlatText(I18n.t("studio.palette_hint"), color = p.muted, modifier = Modifier.weight(1f))
+                                    FlatText(modKey + "K", color = p.muted, size = 11)
                                 }
                                 Box(Modifier.width(24.dp).fillMaxHeight().then(drag))
                                 val t = target
@@ -603,6 +637,8 @@ fun StudioWindow(vm: LauncherViewModel, themeState: ThemeState, windowId: Int = 
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth().height(64.dp).background(p.panel).horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     val has = target != null
                                     val dirOk = gameDir != null
@@ -1159,14 +1195,15 @@ private fun EditorTabs(
             Row(
                 Modifier
                     .fillMaxHeight()
-                    .background(if (on) color else Color.Transparent)
+                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                    .background(if (on) p.selected else Color.Transparent)
                     .clickable { onSelect(tab.key) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.width(4.dp).fillMaxHeight().background(if (on) color.lift(0.25f) else color))
+                Box(Modifier.width(3.dp).fillMaxHeight().background(if (on) p.accent else color.copy(alpha = 0.28f)))
                 Spacer(Modifier.width(10.dp))
-                FlatText(tabTitle(tab), color = if (on) Color.White else p.text, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                if (buffers[tab.key]?.dirty == true) FlatText("  ●", color = if (on) Color.White else p.accent)
+                FlatText(tabTitle(tab), color = if (on) p.accent else p.text, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                if (buffers[tab.key]?.dirty == true) FlatText("  ●", color = p.accent)
                 Box(
                     Modifier.size(28.dp).clickable { onPin(tab) },
                     contentAlignment = Alignment.Center
@@ -1174,7 +1211,7 @@ private fun EditorTabs(
                     Icon(
                         if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                         contentDescription = I18n.t("studio.pin_tab"),
-                        tint = if (isPinned) (if (on) Color.White else p.accent) else (if (on) Color.White.copy(alpha = 0.55f) else p.muted.copy(alpha = 0.55f)),
+                        tint = if (isPinned) p.accent else p.muted.copy(alpha = 0.7f),
                         modifier = Modifier.size(12.dp)
                     )
                 }
@@ -1183,7 +1220,7 @@ private fun EditorTabs(
                         Modifier.size(28.dp).clickable { onClose(tab) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = I18n.t("studio.close_tab"), tint = if (on) Color.White else p.muted, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Filled.Close, contentDescription = I18n.t("studio.close_tab"), tint = p.muted, modifier = Modifier.size(12.dp))
                     }
                 }
             }
@@ -1402,7 +1439,7 @@ private fun StatusBar(vm: LauncherViewModel, target: StudioTarget?, active: Stud
         }
     }
     val dirty = buffers.values.count { it.dirty }
-    Row(Modifier.fillMaxWidth().height(24.dp).background(p.accent), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(28.dp).background(p.panelAlt), verticalAlignment = Alignment.CenterVertically) {
         StatusSegment(status.ifBlank { I18n.t("studio.ready") }, p.accent, Modifier.weight(1f))
         if (dirty > 0) StatusSegment(I18n.t("studio.unsaved_n", dirty.toString()), Tiles.Purple)
         if (errors > 0) StatusSegment(I18n.t("studio.errors_n", errors.toString()), Tiles.Red)

@@ -1,10 +1,10 @@
 package com.pmcl.ui.page
-import com.pmcl.ui.widget.islandPageClearance
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.pmcl.core.backup.TimeMachine
 import com.pmcl.core.i18n.I18n
 import com.pmcl.ui.widget.DangerConfirmDialog
+import com.pmcl.ui.widget.pmclVerticalScroll
 import com.pmcl.ui.animation.AnimatedSegmentedSelector
 import com.pmcl.ui.animation.TypewriterTitle
 import com.pmcl.ui.navigation.PmclIcons
@@ -192,258 +193,261 @@ fun BackupPage(vm: LauncherViewModel) {
     val removed = entries.count { it.change() == "removed" }
     val newest = snapshots.firstOrNull()
 
-    Column(Modifier.fillMaxSize().islandPageClearance().padding(16.dp)) {
-        TypewriterTitle(I18n.t("backup.title"))
-        Spacer(Modifier.height(12.dp))
-        Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (newest == null) I18n.t("backup.latest") else latestCaption(newest, now),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            if (newest == null) I18n.t("backup.last_none") else latestHeadline(newest, now),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            statusLine(settings, storedBytes, nextAt),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Button(onClick = { vm.startTimeMachineBackup(false) }, enabled = !busy) {
-                        Icon(Icons.Filled.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(I18n.t("backup.now"))
-                    }
-                    IconButton(
-                        onClick = { vm.openDir(vm.core.timeMachine().storeDir().toFile()) },
-                        enabled = !busy
-                    ) {
-                        Icon(Icons.Filled.FolderOpen, contentDescription = I18n.t("backup.open_store"))
-                    }
-                }
-                if (busy) {
-                    if (total > 0) {
-                        LinearProgressIndicator(
-                            progress = { done.toFloat() / total.toFloat() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    if (current.isNotBlank()) {
-                        Text(
-                            I18n.t("backup.working", current),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (message.isNotBlank()) {
-                    Text(message, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { settingsOpen = !settingsOpen }
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(I18n.t("backup.settings"), fontWeight = FontWeight.SemiBold)
-                        if (!settingsOpen) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val workspaceHeight = (maxHeight - 320.dp).coerceAtLeast(260.dp)
+        Column(Modifier.fillMaxSize().pmclVerticalScroll().padding(16.dp)) {
+            TypewriterTitle(I18n.t("backup.title"))
+            Spacer(Modifier.height(12.dp))
+            Card(Modifier.fillMaxWidth().glassCardBorder(), colors = glassCardColors(), elevation = glassCardElevation()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                planSummary(settings),
+                                if (newest == null) I18n.t("backup.latest") else latestCaption(newest, now),
                                 style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                if (newest == null) I18n.t("backup.last_none") else latestHeadline(newest, now),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                statusLine(settings, storedBytes, nextAt),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Button(onClick = { vm.startTimeMachineBackup(false) }, enabled = !busy) {
+                            Icon(Icons.Filled.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(I18n.t("backup.now"))
+                        }
+                        IconButton(
+                            onClick = { vm.openDir(vm.core.timeMachine().storeDir().toFile()) },
+                            enabled = !busy
+                        ) {
+                            Icon(Icons.Filled.FolderOpen, contentDescription = I18n.t("backup.open_store"))
+                        }
+                    }
+                    if (busy) {
+                        if (total > 0) {
+                            LinearProgressIndicator(
+                                progress = { done.toFloat() / total.toFloat() },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                        if (current.isNotBlank()) {
+                            Text(
+                                I18n.t("backup.working", current),
+                                style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    Icon(
-                        if (settingsOpen) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (message.isNotBlank()) {
+                        Text(message, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                     )
-                }
-                if (settingsOpen) {
-                    BackupPlan(
-                        settings = settings,
-                        busy = busy,
-                        onSchedule = { id -> updateSchedule(vm, settings, id) { settings = it } },
-                        onKeep = { keep ->
-                            settings = copied(settings).also { it.keep = keep }
-                            vm.saveTimeMachineSettings(settings)
-                        },
-                        onToggle = { scope ->
-                            settings = copied(settings).also { toggleScope(it, scope) }
-                            vm.saveTimeMachineSettings(settings)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { settingsOpen = !settingsOpen }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(I18n.t("backup.settings"), fontWeight = FontWeight.SemiBold)
+                            if (!settingsOpen) {
+                                Text(
+                                    planSummary(settings),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    )
+                        Icon(
+                            if (settingsOpen) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (settingsOpen) {
+                        BackupPlan(
+                            settings = settings,
+                            busy = busy,
+                            onSchedule = { id -> updateSchedule(vm, settings, id) { settings = it } },
+                            onKeep = { keep ->
+                                settings = copied(settings).also { it.keep = keep }
+                                vm.saveTimeMachineSettings(settings)
+                            },
+                            onToggle = { scope ->
+                                settings = copied(settings).also { toggleScope(it, scope) }
+                                vm.saveTimeMachineSettings(settings)
+                            }
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.height(12.dp))
-        if (snapshots.isEmpty()) {
-            Card(
-                Modifier.weight(1f).fillMaxWidth().glassCardBorder(),
-                colors = glassCardColors(),
-                elevation = glassCardElevation()
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        Icons.Filled.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(42.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(I18n.t("backup.empty"), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        } else {
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(12.dp))
+            if (snapshots.isEmpty()) {
                 Card(
-                    Modifier.weight(0.36f).fillMaxHeight().glassCardBorder(),
+                    Modifier.fillMaxWidth().height(workspaceHeight).glassCardBorder(),
                     colors = glassCardColors(),
                     elevation = glassCardElevation()
                 ) {
-                    Column(Modifier.fillMaxSize().padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(I18n.t("backup.snapshots"), fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                I18n.t("backup.snapshot_count", snapshots.size),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        LazyColumn(Modifier.weight(1f)) {
-                            timeline(snapshots, now).forEach { row ->
-                                when (row) {
-                                    is TimelineRow.Day -> item(key = "day-${row.label}") {
-                                        Text(
-                                            row.label,
-                                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    is TimelineRow.Point -> item(key = row.snap.id()) {
-                                        SnapshotPoint(
-                                            snap = row.snap,
-                                            selected = row.snap.id() == selectedId,
-                                            enabled = !busy,
-                                            onClick = { selectedId = row.snap.id() }
-                                        )
+                    Column(
+                        Modifier.fillMaxSize().padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(42.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(I18n.t("backup.empty"), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().height(workspaceHeight), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Card(
+                        Modifier.weight(0.36f).fillMaxHeight().glassCardBorder(),
+                        colors = glassCardColors(),
+                        elevation = glassCardElevation()
+                    ) {
+                        Column(Modifier.fillMaxSize().padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(I18n.t("backup.snapshots"), fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    I18n.t("backup.snapshot_count", snapshots.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            LazyColumn(Modifier.weight(1f)) {
+                                timeline(snapshots, now).forEach { row ->
+                                    when (row) {
+                                        is TimelineRow.Day -> item(key = "day-${row.label}") {
+                                            Text(
+                                                row.label,
+                                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        is TimelineRow.Point -> item(key = row.snap.id()) {
+                                            SnapshotPoint(
+                                                snap = row.snap,
+                                                selected = row.snap.id() == selectedId,
+                                                enabled = !busy,
+                                                onClick = { selectedId = row.snap.id() }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                Card(
-                    Modifier.weight(0.64f).fillMaxHeight().glassCardBorder(),
-                    colors = glassCardColors(),
-                    elevation = glassCardElevation()
-                ) {
-                    if (selectedSnapshot == null) {
-                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            Text(I18n.t("backup.pick_time"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    } else {
-                        SnapshotDetail(
-                            snap = selectedSnapshot,
-                            busy = busy,
-                            noteText = noteText,
-                            onNote = { noteText = it.replace('\n', ' ').take(40) },
-                            onSaveNote = { vm.setTimeMachineNote(selectedSnapshot.id(), noteText) },
-                            onPin = { vm.setTimeMachinePinned(selectedSnapshot.id(), !selectedSnapshot.pinned()) },
-                            onDelete = { confirmDelete = true },
-                            filesReady = filesReady,
-                            changesOnly = changesOnly,
-                            onChangesOnly = { changesOnly = !changesOnly },
-                            added = added,
-                            modified = modified,
-                            removed = removed,
-                            focusChange = focusChange,
-                            onFocus = { focusChange = if (focusChange == it) null else it },
-                            query = query,
-                            onQuery = { query = it },
-                            visible = visible,
-                            picked = picked,
-                            onPicked = { picked = it },
-                            onHistory = { entry ->
-                                scope.launch {
-                                    try {
-                                        revisions = withContext(Dispatchers.IO) {
-                                            vm.core.timeMachine().history(entry.root(), entry.path())
+                    Card(
+                        Modifier.weight(0.64f).fillMaxHeight().glassCardBorder(),
+                        colors = glassCardColors(),
+                        elevation = glassCardElevation()
+                    ) {
+                        if (selectedSnapshot == null) {
+                            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                                Text(I18n.t("backup.pick_time"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            SnapshotDetail(
+                                snap = selectedSnapshot,
+                                busy = busy,
+                                noteText = noteText,
+                                onNote = { noteText = it.replace('\n', ' ').take(40) },
+                                onSaveNote = { vm.setTimeMachineNote(selectedSnapshot.id(), noteText) },
+                                onPin = { vm.setTimeMachinePinned(selectedSnapshot.id(), !selectedSnapshot.pinned()) },
+                                onDelete = { confirmDelete = true },
+                                filesReady = filesReady,
+                                changesOnly = changesOnly,
+                                onChangesOnly = { changesOnly = !changesOnly },
+                                added = added,
+                                modified = modified,
+                                removed = removed,
+                                focusChange = focusChange,
+                                onFocus = { focusChange = if (focusChange == it) null else it },
+                                query = query,
+                                onQuery = { query = it },
+                                visible = visible,
+                                picked = picked,
+                                onPicked = { picked = it },
+                                onHistory = { entry ->
+                                    scope.launch {
+                                        try {
+                                            revisions = withContext(Dispatchers.IO) {
+                                                vm.core.timeMachine().history(entry.root(), entry.path())
+                                            }
+                                        } catch (_: Throwable) {
+                                            revisions = emptyList()
                                         }
-                                    } catch (_: Throwable) {
-                                        revisions = emptyList()
+                                        historyEntry = entry
                                     }
-                                    historyEntry = entry
-                                }
-                            },
-                            onRestoreSelected = {
-                                sliceRestore = null
-                                restoreAll = false
-                                deleteExtras = false
-                                confirmRestore = true
-                            },
-                            onRestoreAll = {
-                                sliceRestore = null
-                                restoreAll = true
-                                deleteExtras = false
-                                confirmRestore = true
-                            },
-                            onRestoreSlice = { root, world, part, folder ->
-                                val id = selectedSnapshot.id()
-                                scope.launch {
-                                    val all = try {
-                                        withContext(Dispatchers.IO) { vm.core.timeMachine().entries(id) }
-                                    } catch (_: Throwable) {
-                                        emptyList()
-                                    }
-                                    val chosen = sliceEntries(all, root, world, part, folder)
-                                    if (chosen.isEmpty()) {
-                                        vm.timeMachineMessage.value = I18n.t("backup.slice_empty")
-                                        return@launch
-                                    }
-                                    sliceRestore = chosen
-                                    sliceLabel = sliceTitle(world, part, folder)
+                                },
+                                onRestoreSelected = {
+                                    sliceRestore = null
                                     restoreAll = false
                                     deleteExtras = false
                                     confirmRestore = true
+                                },
+                                onRestoreAll = {
+                                    sliceRestore = null
+                                    restoreAll = true
+                                    deleteExtras = false
+                                    confirmRestore = true
+                                },
+                                onRestoreSlice = { root, world, part, folder ->
+                                    val id = selectedSnapshot.id()
+                                    scope.launch {
+                                        val all = try {
+                                            withContext(Dispatchers.IO) { vm.core.timeMachine().entries(id) }
+                                        } catch (_: Throwable) {
+                                            emptyList()
+                                        }
+                                        val chosen = sliceEntries(all, root, world, part, folder)
+                                        if (chosen.isEmpty()) {
+                                            vm.timeMachineMessage.value = I18n.t("backup.slice_empty")
+                                            return@launch
+                                        }
+                                        sliceRestore = chosen
+                                        sliceLabel = sliceTitle(world, part, folder)
+                                        restoreAll = false
+                                        deleteExtras = false
+                                        confirmRestore = true
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }

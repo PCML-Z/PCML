@@ -6,7 +6,7 @@ import androidx.compose.ui.Modifier
 import com.pmcl.ui.viewmodel.LauncherViewModel
 
 /**
- * 下载中心：由二级侧栏切换 版本安装 / 模组市场 / 下载队列 / Wiki
+ * 下载中心：由二级侧栏切换 版本安装 / 模组市场 / 下载队列
  */
 @Composable
 fun DownloadHubPage(vm: LauncherViewModel, sectionId: String = "versions") {
@@ -16,7 +16,6 @@ fun DownloadHubPage(vm: LauncherViewModel, sectionId: String = "versions") {
             marketType != null -> ModsMarketPage(vm, marketType)
             sectionId == "games" -> LocalGamesPage(vm)
             sectionId == "queue" -> DownloadsPage(vm)
-            sectionId == "wiki" -> WikiPage(vm)
             else -> DownloadPage(vm)
         }
     }
