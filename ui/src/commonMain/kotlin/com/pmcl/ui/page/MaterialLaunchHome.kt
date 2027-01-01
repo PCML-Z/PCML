@@ -300,7 +300,7 @@ private fun StudioHoverButton(onClick: () -> Unit, enabled: Boolean) {
             modifier = Modifier.size(20.dp).rotate(turn)
         )
         AnimatedVisibility(
-            visible = hovered || !enabled,
+            visible = hovered,
             enter = expandHorizontally(tween(280, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
                 fadeIn(tween(200, delayMillis = 80)),
             exit = shrinkHorizontally(tween(220, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start) +
